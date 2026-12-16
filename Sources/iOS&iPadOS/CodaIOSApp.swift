@@ -7,6 +7,10 @@ struct CodaIOSApp: App {
     var body: some Scene {
         WindowGroup {
             IOSMainWindow()
+                .onOpenURL { url in
+                    guard url.scheme == "wow.caicai.coda", url.host == "now-playing" else { return }
+                    PlayerService.shared.showNowPlaying = true
+                }
         }
     }
 }

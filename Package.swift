@@ -41,15 +41,24 @@ let package = Package(
     products: [
         .executable(name: "Coda", targets: ["CodaLauncher"]),
         .library(name: "CodaCore", targets: ["CodaCore"]),
+        .library(name: "CodaActivityShared", targets: ["CodaActivityShared"]),
     ],
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.9.5"),
     ],
     targets: [
         .target(
+            name: "CodaActivityShared",
+            path: "Sources/CodaActivityShared",
+            swiftSettings: [
+                .swiftLanguageMode(.v5),
+            ]
+        ),
+        .target(
             name: "CodaCore",
             dependencies: [
                 .product(name: "Sparkle", package: "Sparkle", condition: .when(platforms: [.macOS])),
+                .target(name: "CodaActivityShared", condition: .when(platforms: [.iOS])),
             ],
             path: "Sources/Coda",
             exclude: ["Resources"],

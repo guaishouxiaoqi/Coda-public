@@ -34,6 +34,10 @@ targets:
     dependencies:
       - package: Coda
         product: CodaCore
+      - package: Coda
+        product: CodaActivityShared
+      - target: CodaLiveActivity
+        embed: true
     settings:
       base:
         # CODE_SIGN_ENTITLEMENTS is deliberately NOT set here. Target-level build
@@ -70,6 +74,30 @@ targets:
       Release: "../Sources/iOS&iPadOS/Config/Tests.xcconfig"
     dependencies:
       - target: CodaIOS
+  CodaLiveActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - CodaLiveActivity
+    dependencies:
+      - package: Coda
+        product: CodaActivityShared
+    settings:
+      base:
+        APPLICATION_EXTENSION_API_ONLY: YES
+        CODE_SIGN_ENTITLEMENTS: ""
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: CodaLiveActivity/Info.plist
+        IPHONEOS_DEPLOYMENT_TARGET: "16.1"
+        PRODUCT_BUNDLE_IDENTIFIER: $(CODA_BUNDLE_IDENTIFIER).LiveActivity
+        SKIP_INSTALL: YES
+        SWIFT_VERSION: 5.0
+        TARGETED_DEVICE_FAMILY: "1,2"
+      configs:
+        Debug:
+          DEVELOPMENT_TEAM: 9ZGVJ862WJ
+        Release:
+          DEVELOPMENT_TEAM: M2DXV97G43
 schemes:
   CodaIOS:
     build:

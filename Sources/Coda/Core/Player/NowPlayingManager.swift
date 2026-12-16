@@ -16,10 +16,13 @@ final class NowPlayingManager {
     private var playbackStateCancellables: Set<AnyCancellable> = []
     private var info: [String: Any] = [:]
 #if os(iOS)
-    @available(iOS 16.1, *)
     private var liveActivityTask: Task<Void, Never>?
+    private var pendingLiveActivityStateStorage: Any?
     @available(iOS 16.1, *)
-    private var pendingLiveActivityState: CodaNowPlayingAttributes.ContentState?
+    private var pendingLiveActivityState: CodaNowPlayingAttributes.ContentState? {
+        get { pendingLiveActivityStateStorage as? CodaNowPlayingAttributes.ContentState }
+        set { pendingLiveActivityStateStorage = newValue }
+    }
     private var liveActivityGeneration = UUID()
 #endif
 

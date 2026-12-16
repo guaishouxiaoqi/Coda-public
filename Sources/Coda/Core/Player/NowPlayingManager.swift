@@ -1,10 +1,6 @@
 import Combine
 import Foundation
 import MediaPlayer
-#if os(iOS)
-import ActivityKit
-import CodaActivityShared
-#endif
 
 /// System Now Playing integration: media keys, Control Center, lock-screen metadata.
 @MainActor
@@ -15,16 +11,6 @@ final class NowPlayingManager {
     private var artworkTask: Task<Void, Never>?
     private var playbackStateCancellables: Set<AnyCancellable> = []
     private var info: [String: Any] = [:]
-#if os(iOS)
-    private var liveActivityTask: Task<Void, Never>?
-    private var pendingLiveActivityStateStorage: Any?
-    @available(iOS 16.1, *)
-    private var pendingLiveActivityState: CodaNowPlayingAttributes.ContentState? {
-        get { pendingLiveActivityStateStorage as? CodaNowPlayingAttributes.ContentState }
-        set { pendingLiveActivityStateStorage = newValue }
-    }
-    private var liveActivityGeneration = UUID()
-#endif
 
     private init() {}
 
@@ -163,11 +149,6 @@ final class NowPlayingManager {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = .playing
         refreshLikeState()
-#if os(iOS)
-        if #available(iOS 16.1, *) {
-            updateLiveActivity(for: track)
-        }
-#endif
 
         artworkTask?.cancel()
         // 1024px: the lock screen's tap-to-fullscreen artwork presentation
@@ -200,72 +181,5 @@ final class NowPlayingManager {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         MPNowPlayingInfoCenter.default().playbackState = .stopped
         MPRemoteCommandCenter.shared().likeCommand.isActive = false
-#if os(iOS)
-        if #available(iOS 16.1, *) {
-            liveActivityGeneration = UUID()
-            pendingLiveActivityState = nil
-            liveActivityTask?.cancel()
-            liveActivityTask = nil
-            Task { @MainActor in
-                for activity in Activity<CodaNowPlayingAttributes>.activities {
-                    await activity.end(using: nil, dismissalPolicy: .immediate)
-                }
-            }
-        }
-#endif
     }
-
-#if os(iOS)
-    @available(iOS 16.1, *)
-    private func updateLiveActivity(for track: Track) {
-        pendingLiveActivityState = .init(
-            title: track.name,
-            artist: track.artistNames,
-            album: track.album.name
-        )
-        guard liveActivityTask == nil else { return }
-
-        let generation = liveActivityGeneration
-        liveActivityTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            while !Task.isCancelled,
-                  generation == self.liveActivityGeneration,
-                  let state = self.pendingLiveActivityState {
-                self.pendingLiveActivityState = nil
-                await self.publishLiveActivity(state, generation: generation)
-            }
-            if generation == self.liveActivityGeneration {
-                self.liveActivityTask = nil
-            }
-        }
-    }
-
-    @available(iOS 16.1, *)
-    private func publishLiveActivity(
-        _ state: CodaNowPlayingAttributes.ContentState,
-        generation: UUID
-    ) async {
-        guard generation == liveActivityGeneration,
-              ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-
-        if let activity = Activity<CodaNowPlayingAttributes>.activities.first {
-            await activity.update(using: state)
-            return
-        }
-
-        do {
-            let activity = try await Activity.request(
-                attributes: CodaNowPlayingAttributes(),
-                contentState: state,
-                pushType: nil
-            )
-            if generation != liveActivityGeneration {
-                await activity.end(using: nil, dismissalPolicy: .immediate)
-            }
-        } catch {
-            // Live Activities are an optional tap-through surface; media playback
-            // and the system Now Playing controls continue without one.
-        }
-    }
-#endif
 }

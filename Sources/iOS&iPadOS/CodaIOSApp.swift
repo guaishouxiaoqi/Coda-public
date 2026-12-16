@@ -7,9 +7,6 @@ struct CodaIOSApp: App {
     var body: some Scene {
         WindowGroup {
             IOSMainWindow()
-                .onOpenURL { url in
-                    CodaNowPlayingLink.open(url)
-                }
         }
     }
 }

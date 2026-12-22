@@ -337,14 +337,21 @@ struct SearchView: View {
     @State private var showSongRecognition = false
     @FocusState private var searchFocused: Bool
     @Binding private var focusRequested: Bool
+    private let showsExploreWhenEmpty: Bool
     #if os(iOS)
     @Environment(\.iPadChrome) private var iPadChrome
     #endif
 
-    init(query: String, focusRequested: Binding<Bool> = .constant(false)) {
+    init(query: String, focusRequested: Binding<Bool> = .constant(false), showsExploreWhenEmpty: Bool = true) {
         _focusRequested = focusRequested
         _session = StateObject(wrappedValue: SearchSession(query: query))
         _searchText = State(initialValue: query)
+        self.showsExploreWhenEmpty = showsExploreWhenEmpty
+    }
+
+    private var tabRootTitle: String {
+        if !searchText.isEmpty { return String(localized: "搜索：\(searchText)") }
+        return showsExploreWhenEmpty ? String(localized: "探索") : String(localized: "搜索")
     }
 
     var body: some View {
@@ -373,9 +380,7 @@ struct SearchView: View {
             }
         }
         #endif
-        .appTabRootNavigationTitle(searchText.isEmpty
-                                ? String(localized: "探索")
-                                : String(localized: "搜索：\(searchText)"))
+        .appTabRootNavigationTitle(tabRootTitle)
         .onChange(of: mode.searchProviders) { session.platformsChanged(to: $0) }
         .task(id: "\(MusicProviderContext.shared.current.rawValue):keywords:\(searchText)") {
             searchKeywords = []
@@ -558,8 +563,11 @@ struct SearchView: View {
                         .id(aggregating ? session.scope.title : "")
                         .contentCrossfade(on: session.scope)
                 } else {
-                    // 探索 has no separate 精选 page in any layout: browse here.
-                    ExploreShelves()
+                    if showsExploreWhenEmpty {
+                        ExploreShelves()
+                    } else {
+                        searchEmptyState
+                    }
                 }
                 PlayerClearanceSpacer()
             }
@@ -573,6 +581,21 @@ struct SearchView: View {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         })
         #endif
+    }
+
+    private var searchEmptyState: some View {
+        VStack(spacing: Theme.Spacing.component) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 28, weight: .regular))
+                .foregroundStyle(.tertiary)
+            Text("输入关键词开始搜索")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Theme.Spacing.section)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("searchTabEmptyState")
     }
 
     /// Shared scrolling gives the row room for a finger's contact radius on

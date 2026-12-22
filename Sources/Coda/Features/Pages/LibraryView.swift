@@ -16,6 +16,7 @@ struct LibraryView: View {
         libraryPage
         .textCase(nil)
         .appTabRootNavigationTitle(String(localized: "音乐库"))
+        .accessibilityIdentifier("libraryTabRoot")
         .panelRefresh(key: "ios-library:\(account.sessionRevision):\(account.libraryRevision):\(SidebarResources.playbackRevision)") { force in
             async let saved: Void = AggregateCollections.shared.refresh(force: force)
             await refresh(force: force)

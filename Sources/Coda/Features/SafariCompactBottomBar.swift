@@ -271,7 +271,7 @@ final class SafariBarScrollController: ObservableObject {
 /// - Center glass capsule: Now Playing mini capsule
 ///   - Tap: open full-screen Now Playing (or expand when scroll-collapsed)
 ///   - Swipe Left / Right: Next / Previous song
-///   - Swipe Up: jump straight into 探索 (Explore / Search)
+///   - Swipe Up: enter Explore, then switch between Explore and Search
 ///   - Optional live synced lyrics subtitle when `appleMusicBarLiveLyricsEnabled` is on
 /// - Right glass circle: 音乐库 (Library)
 /// - Scroll down: smoothly shrinks into a sleek bottom mini-capsule just like iOS Safari;
@@ -346,6 +346,7 @@ struct SafariCompactBottomBar: View {
                         .buttonStyle(.plain)
                         .blocksTouchPassThrough(in: Circle())
                         .accessibilityLabel("推荐")
+                        .accessibilityIdentifier(IOSTab.home.bottomBarAccessibilityID)
 
                         Spacer(minLength: expandedCenterWidth)
 
@@ -373,6 +374,7 @@ struct SafariCompactBottomBar: View {
                         .buttonStyle(.plain)
                         .blocksTouchPassThrough(in: Circle())
                         .accessibilityLabel("音乐库")
+                        .accessibilityIdentifier(IOSTab.library.bottomBarAccessibilityID)
                     }
                     .frame(width: totalWidth, height: circleSize, alignment: .center)
                     .transition(.opacity.combined(with: .scale(scale: 0.86)))
@@ -418,7 +420,7 @@ struct SafariCompactBottomBar: View {
         let marqueeOn = prefs.titleMarqueeEnabled && player.isPlaying && !prefs.lowPowerMode && !player.showNowPlaying && scenePhase == .active
         let thumbSize: CGFloat = isCollapsed ? (hasCollapsedLiveLyrics ? 28 : 26) : 36
         return HStack(spacing: isCollapsed ? 8 : 10) {
-            // Cover thumbnail (or subtle Explore indicator when idle)
+            // Cover thumbnail (or the active Explore/Search indicator when idle)
             ZStack {
                 if let track = player.currentTrack {
                     CachedAsyncImage(url: track.album.picUrl?.resizedImageURL(120), animated: false)
@@ -429,9 +431,9 @@ struct SafariCompactBottomBar: View {
                         .fill(Color.primary.opacity(0.08))
                         .frame(width: thumbSize, height: thumbSize)
                         .overlay(
-                            Image(systemName: selectedTab == .search ? "safari.fill" : "music.note")
+                            Image(systemName: selectedTab == .explore ? "safari.fill" : (selectedTab == .search ? "magnifyingglass" : "music.note"))
                                 .font(.system(size: isCollapsed ? 12 : 16, weight: .semibold))
-                                .foregroundStyle(selectedTab == .search ? Color.accentColor : Color.secondary)
+                                .foregroundStyle(selectedTab == .explore || selectedTab == .search ? Color.accentColor : Color.secondary)
                         )
                 }
             }
@@ -501,7 +503,7 @@ struct SafariCompactBottomBar: View {
             }
             return track.album.name
         }
-        return "上划进探索 · 左右滑切歌"
+        return "上划探索，继续上划搜索 · 左右滑切歌"
     }
 
     private var capsuleSwipeGesture: some Gesture {
@@ -516,9 +518,9 @@ struct SafariCompactBottomBar: View {
                             swipeUpHapticFired = true
                             triggerLightHaptic()
                         }
-                        activeSwipeHint = "松手进入探索"
+                        activeSwipeHint = selectedTab == .explore ? "松手进入搜索" : "松手进入探索"
                     } else {
-                        activeSwipeHint = "上划进入探索"
+                        activeSwipeHint = selectedTab == .explore ? "上划进入搜索" : "上划进入探索"
                     }
                 } else if abs(dx) > abs(dy) {
                     dragOffset = CGSize(width: max(-26, min(26, dx * 0.32)), height: 0)
@@ -540,11 +542,8 @@ struct SafariCompactBottomBar: View {
 
                 if dy < -32 && abs(dy) > abs(dx) {
                     triggerLightHaptic()
-                    if selectedTab == .search {
-                        onReselect(.search)
-                    } else {
-                        selectedTab = .search
-                    }
+                    let nextTab: IOSTab = selectedTab == .explore ? .search : .explore
+                    selectedTab = nextTab
                 } else if abs(dx) > 36 && abs(dx) > abs(dy) {
                     guard player.hasCurrentTrack else { return }
                     let impact = UIImpactFeedbackGenerator(style: .medium)

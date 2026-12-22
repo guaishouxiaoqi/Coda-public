@@ -1967,7 +1967,7 @@ final class SettingsManager: ObservableObject {
         remoteAnnouncementsEnabled = defaults.object(forKey: Keys.remoteAnnouncementsEnabled) as? Bool ?? true
         lyricsTapMiniCoverReturnsToCover = defaults.object(forKey: Keys.lyricsTapMiniCoverReturnsToCover) as? Bool ?? true
         iPhoneLastNowPlayingShowsLyrics = defaults.object(forKey: Keys.iPhoneLastNowPlayingShowsLyrics) as? Bool ?? false
-        appleMusicBarShowSearchTab = defaults.object(forKey: Keys.appleMusicBarShowSearchTab) as? Bool ?? false
+        appleMusicBarShowSearchTab = defaults.object(forKey: Keys.appleMusicBarShowSearchTab) as? Bool ?? true
         appleMusicBarLiveLyricsEnabled = defaults.object(forKey: Keys.appleMusicBarLiveLyricsEnabled) as? Bool ?? false
         appleMusicBarSymmetricCollapse = defaults.object(forKey: Keys.appleMusicBarSymmetricCollapse) as? Bool ?? true
         preferHighestQualityOverSpeed = defaults.object(forKey: Keys.preferHighestQualityOverSpeed) as? Bool ?? true

@@ -16,6 +16,58 @@ final class CodaIOSUITests: XCTestCase {
     }
 
     @MainActor
+    func testPhoneBottomNavigationRoutesExploreSearchAndLibrary() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["CODA_PLAYER_TRANSITION_DIAGNOSTICS"] = "1"
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        let originalOrientation = XCUIDevice.shared.orientation
+        defer { XCUIDevice.shared.orientation = originalOrientation }
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+
+        func waitForHittable(_ element: XCUIElement, _ message: String) {
+            let expectation = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "isHittable == true"), object: element)
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 12), .completed, message)
+        }
+
+        let home = app.buttons["bottomTab.home"]
+        let explore = app.buttons["bottomTab.explore"]
+        let search = app.buttons["bottomTab.search"]
+        let library = app.buttons["bottomTab.library"]
+        XCTAssertTrue(home.waitForExistence(timeout: 20))
+        waitForHittable(explore, "Explore pill item must be tappable.")
+        waitForHittable(search, "Search pill item must be tappable.")
+        waitForHittable(library, "The independent library circle must be tappable.")
+        XCTAssertTrue(home.isSelected)
+
+        explore.tap()
+        let exploreRoot = app.descendants(matching: .any)["exploreTabRoot"].firstMatch
+        XCTAssertTrue(exploreRoot.waitForExistence(timeout: 10))
+        waitForHittable(exploreRoot, "Explore must show its dedicated root page.")
+        XCTAssertTrue(explore.isSelected)
+
+        search.tap()
+        let searchField = app.textFields["搜索歌曲、歌手、专辑、歌单"].firstMatch
+        XCTAssertTrue(searchField.waitForExistence(timeout: 10))
+        waitForHittable(searchField, "Search must open the search input page.")
+        XCTAssertTrue(search.isSelected)
+
+        library.tap()
+        let libraryRoot = app.descendants(matching: .any)["libraryTabRoot"].firstMatch
+        XCTAssertTrue(libraryRoot.waitForExistence(timeout: 10))
+        waitForHittable(libraryRoot, "The circular button must open the existing music library root.")
+        XCTAssertTrue(library.isSelected)
+        XCTAssertFalse(home.isSelected)
+        XCTAssertFalse(explore.isSelected)
+        XCTAssertFalse(search.isSelected)
+
+        explore.tap()
+        waitForHittable(exploreRoot, "Navigation must return from Library to Explore.")
+        XCTAssertTrue(explore.isSelected)
+    }
+
+    @MainActor
     func testLegacyIPadPlayerSpacingAndDragToDismiss() throws {
         try requireLegacyIPad()
         if #available(iOS 18.0, *) { throw XCTSkip("This regression targets iPadOS 16/17.") }

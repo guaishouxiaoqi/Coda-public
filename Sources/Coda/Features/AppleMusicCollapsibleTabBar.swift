@@ -74,8 +74,8 @@ struct AppleMusicCollapsibleTabBar: View {
     private var leadingSelection: LeadingKind? {
         switch selectedTab {
         case .home: return .home
-        case .search:
-            return (prefs.appleMusicBarShowSearchTab && activeLeadingKind == .search) ? .search : .explore
+        case .explore: return .explore
+        case .search: return .search
         case .library: return nil
         }
     }
@@ -83,7 +83,8 @@ struct AppleMusicCollapsibleTabBar: View {
     private var collapsedLeadingIcon: String {
         switch selectedTab {
         case .home: return "house.fill"
-        case .search: return activeLeadingKind == .search ? "magnifyingglass" : "safari.fill"
+        case .explore: return "safari.fill"
+        case .search: return "magnifyingglass"
         case .library: return activeLeadingKind.icon
         }
     }
@@ -204,6 +205,7 @@ struct AppleMusicCollapsibleTabBar: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(kind.title)
+                    .accessibilityIdentifier("bottomTab.\(kind.rawValue)")
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
@@ -261,6 +263,7 @@ struct AppleMusicCollapsibleTabBar: View {
         .buttonStyle(.plain)
         .blocksTouchPassThrough(in: Circle())
         .accessibilityLabel("音乐库")
+        .accessibilityIdentifier(IOSTab.library.bottomBarAccessibilityID)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
@@ -414,7 +417,7 @@ struct AppleMusicCollapsibleTabBar: View {
         case .home:
             if selectedTab == .home { onReselect(.home) } else { selectedTab = .home }
         case .explore:
-            if selectedTab == .search { onReselect(.search) } else { selectedTab = .search }
+            if selectedTab == .explore { onReselect(.explore) } else { selectedTab = .explore }
         case .search:
             selectedTab = .search
             onOpenSearch()

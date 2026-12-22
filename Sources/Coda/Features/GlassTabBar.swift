@@ -205,15 +205,31 @@ struct TabSelectionPill: View {
     var body: some View {
         Capsule(style: .continuous)
             .fill(colorScheme == .dark
-                  ? Color.white.opacity(0.10)
-                  : Color.black.opacity(0.075))
+                  ? Color.white.opacity(0.12)
+                  : Color.black.opacity(0.085))
+            .overlay {
+                Capsule(style: .continuous)
+                    .stroke(colorScheme == .dark
+                            ? Color.white.opacity(0.10)
+                            : Color.white.opacity(0.32), lineWidth: 0.75)
+                    .allowsHitTesting(false)
+            }
     }
 }
 
 /// Shared floating glass material for the tab capsule.
 struct LegacyTabSurface: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
     func body(content: Content) -> some View {
         content.modifier(FloatingGlassSurface(shape: Capsule(), interactive: true))
+            .overlay {
+                Capsule()
+                    .stroke(colorScheme == .dark
+                            ? Color.white.opacity(0.16)
+                            : Color.black.opacity(0.075), lineWidth: 0.75)
+                    .allowsHitTesting(false)
+            }
     }
 }
 
@@ -235,6 +251,7 @@ struct IOSMiniPlayerBar: View {
     }
 
     @EnvironmentObject private var player: PlayerService
+    @Environment(\.colorScheme) private var colorScheme
     let presentation: Presentation
     /// Marks the bar as the Now Playing zoom source (bars that draw their own glass).
     var transitionNamespace: Namespace.ID? = nil
@@ -255,6 +272,13 @@ struct IOSMiniPlayerBar: View {
             content
                 .blocksTouchPassThrough(in: Capsule())
                 .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, isZoomSource: transitionNamespace != nil))
+                .overlay {
+                    Capsule()
+                        .stroke(colorScheme == .dark
+                                ? Color.white.opacity(0.16)
+                                : Color.black.opacity(0.075), lineWidth: 0.75)
+                        .allowsHitTesting(false)
+                }
                 .modifier(MiniPlayerZoomSource(namespace: transitionNamespace))
         } else {
             content

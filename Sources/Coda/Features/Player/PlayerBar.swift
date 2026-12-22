@@ -167,10 +167,28 @@ struct AdaptiveCapsulePlayerBar: View {
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 4) {
                             Button(action: showNowPlaying) {
-                                Text(player.currentTrack?.name ?? String(localized: "未在播放"))
-                                    .font(.system(size: 13.5, weight: .semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
+                                if settings.titleMarqueeEnabled && !settings.lowPowerMode, let track = player.currentTrack {
+                                    SyncedMarqueePair(
+                                        resetKey: "barTitle:\(track.id):\(track.name)",
+                                        spacing: 0,
+                                        alignment: .leading,
+                                        showsSecondary: false,
+                                        pauseDuration: 1.6,
+                                        speed: 30
+                                    ) {
+                                        Text(track.name)
+                                            .font(.system(size: 13.5, weight: .semibold))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                    } secondary: {
+                                        EmptyView()
+                                    }
+                                } else {
+                                    Text(player.currentTrack?.name ?? String(localized: "未在播放"))
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                }
                             }
                             .buttonStyle(.plain)
 
@@ -180,14 +198,50 @@ struct AdaptiveCapsulePlayerBar: View {
                         }
 
                         Button(action: showNowPlaying) {
-                            Text(subtitleText)
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                            if settings.titleMarqueeEnabled && !settings.lowPowerMode, let track = player.currentTrack {
+                                SyncedMarqueePair(
+                                    resetKey: "barSub:\(track.id):\(subtitleText)",
+                                    spacing: 0,
+                                    alignment: .leading,
+                                    showsSecondary: false,
+                                    pauseDuration: 1.6,
+                                    speed: 30
+                                ) {
+                                    Text(subtitleText)
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                } secondary: {
+                                    EmptyView()
+                                }
+                            } else {
+                                Text(subtitleText)
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                         }
                         .buttonStyle(.plain)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .contextMenu {
+                        if let track = player.currentTrack {
+                            Button {
+                                copyTextToPasteboard(track.name)
+                                ToastCenter.shared.show("已复制歌名：《\(track.name)》")
+                            } label: {
+                                Label("复制歌名", systemImage: "doc.on.doc")
+                            }
+                            if !track.artistNames.isEmpty {
+                                Button {
+                                    copyTextToPasteboard("\(track.name) - \(track.artistNames)")
+                                    ToastCenter.shared.show("已复制「\(track.name) - \(track.artistNames)」")
+                                } label: {
+                                    Label("复制歌名与歌手", systemImage: "music.note")
+                                }
+                            }
+                        }
+                    }
                 }
                 .padding(.bottom, 5)
 
@@ -240,11 +294,15 @@ struct AdaptiveCapsulePlayerBar: View {
         let canCollect = provider.supportsFavoriteChanges || provider.supports(.playlistTrackAddition)
         if canCollect {
             Button {
-                #if os(macOS)
-                AddToPlaylistPresenter.shared.track = track
-                #else
-                favoriteSheetTrack = track
-                #endif
+                if settings.directLikeToTrackPlatform && provider.supportsFavoriteChanges {
+                    Task { await account.toggleLike(track: track) }
+                } else {
+                    #if os(macOS)
+                    AddToPlaylistPresenter.shared.track = track
+                    #else
+                    favoriteSheetTrack = track
+                    #endif
+                }
             } label: {
                 Image(systemName: liked ? "star.fill" : "star")
                     .font(.system(size: 11, weight: .semibold))
@@ -253,10 +311,31 @@ struct AdaptiveCapsulePlayerBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .contextMenu {
+                Button {
+                    #if os(macOS)
+                    AddToPlaylistPresenter.shared.track = track
+                    #else
+                    favoriteSheetTrack = track
+                    #endif
+                } label: {
+                    Label("收藏到指定歌单…", systemImage: "text.badge.plus")
+                }
+                if provider.supportsFavoriteChanges {
+                    Button {
+                        Task { await account.toggleLike(track: track) }
+                    } label: {
+                        Label(liked ? "取消\(provider.shortName)喜欢" : "收藏到\(provider.shortName)我喜欢",
+                              systemImage: liked ? "heart.slash" : "heart.fill")
+                    }
+                }
+            }
             .accessibilityLabel("收藏")
             .accessibilityValue(liked ? "已收藏到「我喜欢」" : "")
             #if os(macOS)
-            .help(String(localized: "收藏"))
+            .help(settings.directLikeToTrackPlatform
+                  ? String(localized: "收藏到\(provider.shortName)「我喜欢的音乐」（右键可选其他歌单）")
+                  : String(localized: "收藏"))
             #endif
         }
     }
@@ -777,6 +856,7 @@ private struct PlayerFavoriteButtonBody: View {
     let isSelected: Bool
     let onOpen: (() -> Void)?
     @EnvironmentObject private var account: AccountStore
+    @ObservedObject private var settings = SettingsManager.shared
     @State private var feedbackTrigger = 0
     #if os(iOS)
     @State private var sheetTrack: Track?
@@ -788,16 +868,25 @@ private struct PlayerFavoriteButtonBody: View {
         return provider.supportsFavoriteChanges || provider.supports(.playlistTrackAddition)
     }
 
+    private func openPlaylistPicker(for track: Track) {
+        if let onOpen { onOpen(); return }
+        #if os(macOS)
+        AddToPlaylistPresenter.shared.track = track
+        #else
+        sheetTrack = track
+        #endif
+    }
+
     var body: some View {
         let liked = track.map { account.isLiked($0.id) } ?? false
+        let provider = track.map { account.provider(for: $0) }
         Button {
             guard let track else { return }
-            if let onOpen { onOpen(); return }
-            #if os(macOS)
-            AddToPlaylistPresenter.shared.track = track
-            #else
-            sheetTrack = track
-            #endif
+            if settings.directLikeToTrackPlatform, let provider, provider.supportsFavoriteChanges {
+                Task { await account.toggleLike(track: track) }
+            } else {
+                openPlaylistPicker(for: track)
+            }
         } label: {
             PlayerFavoriteIcon(liked: liked, size: size, tint: tint, feedbackTrigger: feedbackTrigger)
                 .frame(width: side, height: side)
@@ -811,6 +900,23 @@ private struct PlayerFavoriteButtonBody: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
+        .contextMenu {
+            if let track {
+                Button {
+                    openPlaylistPicker(for: track)
+                } label: {
+                    Label("收藏到指定歌单…", systemImage: "text.badge.plus")
+                }
+                if let provider, provider.supportsFavoriteChanges {
+                    Button {
+                        Task { await account.toggleLike(track: track) }
+                    } label: {
+                        Label(liked ? "取消\(provider.shortName)喜欢" : "收藏到\(provider.shortName)我喜欢",
+                              systemImage: liked ? "heart.slash" : "heart.fill")
+                    }
+                }
+            }
+        }
         .disabled(!canCollect)
         .onChange(of: liked) { if $0 { feedbackTrigger += 1 } }
         #if os(iOS)
@@ -819,7 +925,9 @@ private struct PlayerFavoriteButtonBody: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityLabel("收藏")
         .accessibilityValue(liked ? "已收藏到「我喜欢」" : "")
-        .help(String(localized: "收藏"))
+        .help(settings.directLikeToTrackPlatform && (provider?.supportsFavoriteChanges ?? false)
+              ? String(localized: "收藏到\(provider?.shortName ?? "")「我喜欢的音乐」（右键可选歌单）")
+              : String(localized: "收藏"))
     }
 }
 

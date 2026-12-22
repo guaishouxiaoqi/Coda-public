@@ -16,6 +16,7 @@ struct NowPlayingFluidBackground: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var visibility = MainWindowVisibility.shared
+    @ObservedObject private var settings = SettingsManager.shared
 
     private var allowsAnimation: Bool {
         #if os(iOS)
@@ -32,13 +33,19 @@ struct NowPlayingFluidBackground: View {
     }
 
     var body: some View {
-        FluidBackgroundSurface(artwork: artwork, artworkKey: artworkKey, colors: colors,
-            running: playing && !reduceMotion && allowsAnimation && visibility.isVisible,
-            dark: colorScheme == .dark, increasedContrast: contrast == .increased,
-            reduceMotion: reduceMotion)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .ignoresSafeArea()
+        ZStack {
+            // Solid opaque base guarantees no underlying home/list page bleeds through
+            // on any iPhone model or iOS version during lyrics/player transitions.
+            Color.black.ignoresSafeArea()
+            FluidBackgroundSurface(artwork: artwork, artworkKey: artworkKey, colors: colors,
+                running: playing && !reduceMotion && allowsAnimation && visibility.isVisible && !settings.lowPowerMode,
+                dark: colorScheme == .dark, increasedContrast: contrast == .increased,
+                reduceMotion: reduceMotion)
+                .ignoresSafeArea()
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .ignoresSafeArea()
     }
 }
 
@@ -575,12 +582,15 @@ final class FluidBackgroundNativeView: PlatformView {
         }
     }
     private var lastTime: CFTimeInterval?
+    private var appliedFluidCadence: DisplayRefreshPolicy.Cadence?
+    private var fluidMinStepInterval: TimeInterval = 1.0 / 34
     private var running = false
     private var needsFrame = false
     private var reducedMotion = false
     private var motion = FluidBackgroundMotion()
     private var bandScratch = [Double](repeating: 0, count: FluidBackgroundMotion.bandCount)
     private var artworkID: ObjectIdentifier?
+    private var lastArtworkKey: String?
     private var preparation: Task<Void, Never>?
     private var current: MTLTexture?
     private var previous: MTLTexture?
@@ -645,6 +655,7 @@ final class FluidBackgroundNativeView: PlatformView {
         link?.invalidate()
         link = nil
         lastTime = nil
+        appliedFluidCadence = nil
     }
 
     @objc private func resumeRendering() {
@@ -673,12 +684,34 @@ final class FluidBackgroundNativeView: PlatformView {
         fallback.opacity = dark ? 0.73 : 0.98
         CATransaction.commit()
         if let artwork {
+            lastArtworkKey = artworkKey
+            if surface?.isHidden == true {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                surface?.isHidden = false
+                CATransaction.commit()
+            }
             let id = ObjectIdentifier(artwork)
             if id != artworkID, let image = artwork.cgImageRef {
                 artworkID = id
                 if renderer != nil { prepare(image, id: id, key: artworkKey) }
                 else { pendingArtwork = (image, id, artworkKey) }
             }
+        } else if artworkKey != lastArtworkKey {
+            // New track's artwork hasn't finished loading yet: drop the previous song's
+            // Metal texture immediately so the backdrop never stays stuck on the old album's color!
+            lastArtworkKey = artworkKey
+            artworkID = nil
+            pendingArtwork = nil
+            preparation?.cancel()
+            preparation = nil
+            previous = nil
+            current = nil
+            transitionStart = nil
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            surface?.isHidden = true
+            CATransaction.commit()
         }
         if reduceMotion { motion.silence(); previous = nil; transitionStart = nil }
         updateLink()
@@ -691,9 +724,18 @@ final class FluidBackgroundNativeView: PlatformView {
         preparation = Task { [weak self] in
             let texture = await ArtworkFlowTextureCache.shared.texture(for: image, key: key, renderer: renderer)
             guard !Task.isCancelled, let self, self.artworkID == id, let texture else { return }
-            self.previous = self.reducedMotion ? nil : self.current
+            // When fluid animation is paused (e.g. while MV is open or player is paused),
+            // commit the new texture directly without starting a frozen crossfade at progress 0!
+            let shouldCrossfade = self.running && !self.reducedMotion && self.current != nil
+            self.previous = shouldCrossfade ? self.current : nil
             self.current = texture
-            self.transitionStart = self.previous == nil ? nil : CACurrentMediaTime()
+            self.transitionStart = shouldCrossfade ? CACurrentMediaTime() : nil
+            if self.surface?.isHidden == true {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                self.surface?.isHidden = false
+                CATransaction.commit()
+            }
             self.updateLink()
             self.drawFrame()
         }
@@ -748,25 +790,50 @@ final class FluidBackgroundNativeView: PlatformView {
             link?.invalidate()
             link = nil
             lastTime = nil
+            appliedFluidCadence = nil
             return
         }
-        guard link == nil else { return }
+        let targetCadence = desiredFluidCadence
+        if let existing = link {
+            if appliedFluidCadence != targetCadence {
+                applyFluidCadence(targetCadence, to: existing)
+            }
+            return
+        }
         #if os(macOS)
         let display = displayLink(target: target, selector: #selector(FluidBackgroundLinkTarget.step(_:)))
-        display.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
         #else
         let display = CADisplayLink(target: target, selector: #selector(FluidBackgroundLinkTarget.step(_:)))
-        display.preferredFramesPerSecond = 30
         #endif
+        applyFluidCadence(targetCadence, to: display)
         display.add(to: .main, forMode: .common)
         link = display
+    }
+
+    private var desiredFluidCadence: DisplayRefreshPolicy.Cadence {
+        let isTransitioning = previous != nil || abs(dark - targetDark) > 0.01 || needsFrame
+        let workload: DisplayRefreshPolicy.Workload = isTransitioning
+            ? .fluidBackdropTransition
+            : .fluidBackdropIdle
+        #if os(macOS)
+        let screenMax = window?.screen?.maximumFramesPerSecond
+        #else
+        let screenMax = window?.screen.maximumFramesPerSecond
+        #endif
+        return DisplayRefreshPolicy.currentCadence(for: workload, windowScreenMaxFPS: screenMax)
+    }
+
+    private func applyFluidCadence(_ cadence: DisplayRefreshPolicy.Cadence, to display: CADisplayLink) {
+        display.preferredFrameRateRange = cadence.frameRateRange
+        appliedFluidCadence = cadence
+        fluidMinStepInterval = cadence.minStepInterval
     }
 
     fileprivate func step(_ display: CADisplayLink) {
         FrameMeter.record("动态背景", link: display)
         let now = CACurrentMediaTime()
         guard let lastTime else { self.lastTime = now; return }
-        guard now - lastTime >= 1.0 / 32 else { return }
+        guard now - lastTime >= fluidMinStepInterval else { return }
         let delta = min(now - lastTime, 0.1)
         self.lastTime = now
         dark += (targetDark - dark) * Float(1 - exp(-delta / 0.25))

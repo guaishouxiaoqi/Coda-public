@@ -47,8 +47,9 @@ enum WindowLayout {
     /// Maximum width of the floating three-segment landscape bar on very wide screens.
     static let landscapeBarMaxWidth: CGFloat = 1360
     #if os(macOS)
-    // Playback needs more room for two columns than browsing with a sidebar.
-    static let singleColumnPlayerWidth: CGFloat = 1180
+    // Show the classic left-cover + right-lyrics split layout on all normal MacBook
+    // windows (>= 820 pt wide); only collapse to single-column in narrow half-screen panes.
+    static let singleColumnPlayerWidth: CGFloat = 820
     #endif
     static let minimumWidth: CGFloat = 360
 
@@ -103,13 +104,19 @@ struct GlassTabBar: View {
                 selectionPill
                     .frame(width: cellW - 8, height: contentHeight)
                     .position(x: pillX, y: geo.size.height / 2)
+                    .animation(isDragging ? nil : settle, value: selection)
+                    .animation(settle, value: isDragging)
 
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     Button {
-                        if selection == item.tab { onReselect(item.tab) }
-                        else { withAnimation(settle) { selection = item.tab } }
+                        if selection == item.tab {
+                            onReselect(item.tab)
+                        } else {
+                            selection = item.tab
+                        }
                     } label: {
                         itemLabel(item)
+                            .animation(isDragging ? nil : settle, value: selection == item.tab)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selection == item.tab ? .isSelected : [])
@@ -235,6 +242,7 @@ struct IOSMiniPlayerBar: View {
     }
 
     @EnvironmentObject private var player: PlayerService
+    @ObservedObject private var prefs = BottomBarPreferences.shared
     let presentation: Presentation
     /// Marks the bar as the Now Playing zoom source (bars that draw their own glass).
     var transitionNamespace: Namespace.ID? = nil
@@ -270,6 +278,7 @@ struct IOSMiniPlayerBar: View {
             .buttonStyle(.plain)
             .accessibilityLabel(nowPlayingAccessibilityLabel)
             .accessibilityHint("打开正在播放")
+            .accessibilityIdentifier("iosMiniPlayerOpenButton")
 
             if !presentation.isInline {
                 PlayerTransportButton(icon: "backward.fill", label: "上一首", size: controlIconSize,
@@ -288,48 +297,53 @@ struct IOSMiniPlayerBar: View {
                     .transition(presentation.drawsBackground ? .identity : .opacity)
             }
         }
-        .padding(.horizontal, presentation.isInline ? 8 : 12)
+        .padding(.leading, presentation.isInline ? 14 : 16)
+        .padding(.trailing, presentation.isInline ? 8 : 16)
         .padding(.vertical, presentation.isInline ? 3 : 6)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: presentation.drawsBackground ? .infinity : nil)
+        .animation(nil, value: presentation.isInline)
     }
 
     private var trackSummary: some View {
-        HStack(spacing: presentation.isInline ? 8 : 10) {
+        let titleText = player.currentTrack?.name ?? String(localized: "未在播放")
+        let fallbackSubtitle = player.currentTrack?.artistNames ?? "Coda"
+        return HStack(spacing: presentation.isInline ? 8 : 10) {
             CachedAsyncImage(url: player.currentTrack?.album.picUrl?.resizedImageURL(128))
                 .frame(
                     width: artworkSize,
                     height: artworkSize
                 )
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: presentation.isInline ? 6 : Theme.Radius.small, style: .continuous))
                 .shadow(color: .black.opacity(0.15), radius: 4, y: 1)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(player.currentTrack?.name ?? String(localized: "未在播放"))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(ink ?? .primary)
-                    .lineLimit(1)
-
-                // The compact inline accessory has room for the title only.
-                if !presentation.isInline {
-                    Text(player.currentTrack?.artistNames ?? "Coda")
-                        .font(.caption)
-                        .foregroundStyle(ink.map { $0.opacity(0.6) } ?? .secondary)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            BottomBarLiveTrackLabels(
+                title: titleText,
+                fallbackSubtitle: fallbackSubtitle,
+                showsSubtitleWhenNoLyric: true,
+                liveLyricsEnabled: prefs.enhancedFeaturesEnabled && prefs.appleMusicBarLiveLyricsEnabled && player.hasCurrentTrack,
+                marqueeEnabled: prefs.titleMarqueeEnabled && !prefs.lowPowerMode && player.hasCurrentTrack && !player.showNowPlaying,
+                marqueePrefix: "mini",
+                trackID: player.currentTrack?.id ?? 0,
+                lyrics: player.lyrics,
+                spacing: 1,
+                titleFont: .subheadline.weight(.semibold),
+                subtitleFont: presentation.isInline ? .caption2 : .caption,
+                titleColor: ink ?? .primary,
+                fallbackSubtitleColor: ink.map { $0.opacity(0.6) } ?? .secondary,
+                lyricColor: Theme.accent
+            )
         }
         .contentShape(Rectangle())
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var artworkSize: CGFloat {
-        presentation.isInline ? 30 : 40
+        presentation.isInline ? 26 : 34
     }
 
-    /// 36pt hit area with a `.title3`-sized (20pt) symbol.
-    private let controlSize: CGFloat = 36
-    private let controlIconSize: CGFloat = 20
+    /// 32pt hit area with a 18pt symbol so controls sit comfortably inside the capsule radius on iOS 16–27.
+    private let controlSize: CGFloat = 32
+    private let controlIconSize: CGFloat = 18
 
     private var nowPlayingAccessibilityLabel: String {
         let title = player.currentTrack?.name ?? String(localized: "正在播放")
@@ -479,6 +493,14 @@ struct LandscapeChromeBar: View {
                 // Layer 1: Liquid Glass surfaces & touch targets. Each capsule keeps its own glass:
                 // a shared container would take it from the player, the Now Playing zoom source.
                 HStack(spacing: Self.spacing) {
+                    #if os(macOS)
+                    MacLandscapeShortcutCapsule(
+                        items: LandscapeShortcut.leading,
+                        selection: shown,
+                        cellWidth: cell,
+                        onSelect: choose
+                    )
+                    #else
                     LandscapeShortcutCapsule(
                         items: LandscapeShortcut.leading,
                         selection: shown,
@@ -487,6 +509,7 @@ struct LandscapeChromeBar: View {
                         glassScheme: $leadingGlassScheme,
                         onSelect: choose
                     )
+                    #endif
                     if usesAdaptivePlayer {
                         AdaptiveCapsulePlayerBar(transitionNamespace: transitionNamespace)
                             .frame(maxWidth: .infinity)
@@ -494,6 +517,14 @@ struct LandscapeChromeBar: View {
                         IOSMiniPlayerBar(presentation: .legacyOverlay, transitionNamespace: transitionNamespace)
                             .frame(maxWidth: .infinity)
                     }
+                    #if os(macOS)
+                    MacLandscapeShortcutCapsule(
+                        items: LandscapeShortcut.trailing,
+                        selection: shown,
+                        cellWidth: cell,
+                        onSelect: choose
+                    )
+                    #else
                     LandscapeShortcutCapsule(
                         items: LandscapeShortcut.trailing,
                         selection: shown,
@@ -502,8 +533,10 @@ struct LandscapeChromeBar: View {
                         glassScheme: $trailingGlassScheme,
                         onSelect: choose
                     )
+                    #endif
                 }
 
+                #if os(iOS)
                 // Layer 2: Unclipped Metal icons & lifted refractive magnifier lenses, placed
                 // strictly outside the glass so OS 26 never blurs or refracts the MTKView
                 // layers beneath its backdrop pass.
@@ -524,6 +557,7 @@ struct LandscapeChromeBar: View {
                 }
                 .allowsHitTesting(false)
                 .zIndex(1)
+                #endif
             }
             .frame(width: effectiveWidth)
             .frame(maxWidth: .infinity)
@@ -554,6 +588,74 @@ private enum LandscapeShortcutGroup {
         return .init(iconSize: icon, libraryIconSize: icon + 3, titleSize: 0, spacing: 0)
     }
 }
+
+#if os(macOS)
+/// Native SwiftUI macOS shortcut capsule rendered directly inside `FloatingGlassSurface`,
+/// avoiding macOS 26 Liquid Glass / MTKView compositing issues that blanked side pills.
+private struct MacLandscapeShortcutCapsule: View {
+    let items: [LandscapeShortcut]
+    let selection: LandscapeShortcut?
+    let cellWidth: CGFloat
+    let onSelect: (LandscapeShortcut) -> Void
+
+    @State private var hovered: LandscapeShortcut?
+    @Namespace private var selectionPillNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var innerInset: CGFloat { LandscapeShortcutGroup.innerInset }
+
+    var body: some View {
+        let metrics = LandscapeShortcutGroup.metrics(for: cellWidth)
+        let barHeight = LandscapeChromeBar.height
+        let pillHeight = barHeight - innerInset * 2
+
+        HStack(spacing: 0) {
+            ForEach(items, id: \.self) { item in
+                let isSelected = item == selection
+                let isHovered = item == hovered
+                Button {
+                    onSelect(item)
+                } label: {
+                    ZStack {
+                        if isSelected {
+                            TabSelectionPill()
+                                .matchedGeometryEffect(id: "macShortcutPill", in: selectionPillNamespace)
+                                .padding(.horizontal, 2)
+                        } else if isHovered {
+                            Capsule()
+                                .fill(Color.primary.opacity(0.08))
+                                .padding(.horizontal, 2)
+                        }
+                        TabBarItemLabel(
+                            title: nil,
+                            icon: item.icon,
+                            isSelected: isSelected,
+                            metrics: metrics
+                        )
+                    }
+                    .frame(width: cellWidth, height: pillHeight)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help(item.title)
+                .accessibilityLabel(item.title)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .onHover { hovering in
+                    if hovering {
+                        hovered = item
+                    } else if hovered == item {
+                        hovered = nil
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, innerInset)
+        .frame(height: barHeight)
+        .animation(reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.30, dampingFraction: 0.82), value: selection)
+        .modifier(FloatingGlassSurface(shape: Capsule(), interactive: false))
+    }
+}
+#endif
 
 /// Glass capsule backdrop + native touch/mouse target for one wide-screen shortcut group.
 /// Its Metal icons & refractive magnifier lens render in `LandscapeShortcutMetalOverlay`

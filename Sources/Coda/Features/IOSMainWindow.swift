@@ -1,6 +1,82 @@
+import Combine
 import SwiftUI
 
 #if os(iOS)
+@MainActor
+private final class IOSRootAccountSession: ObservableObject {
+    static let shared = IOSRootAccountSession()
+    @Published private(set) var sessionRevision: UUID
+
+    private init() {
+        let account = AccountStore.shared
+        sessionRevision = account.sessionRevision
+        account.$sessionRevision.removeDuplicates().assign(to: &$sessionRevision)
+    }
+}
+
+/// Focused root settings slice so unrelated SettingsManager writes (EQ, Bluetooth,
+/// custom sources, chorus timing, etc.) never re-diff the entire iOS TabView tree.
+@MainActor
+private final class IOSRootChromeSettings: ObservableObject {
+    static let shared = IOSRootChromeSettings()
+    @Published private(set) var appearance: AppAppearance
+    @Published private(set) var enhancedFeaturesEnabled: Bool
+    @Published private(set) var iosBottomBarStyle: IOSBottomBarStyle
+    @Published private(set) var appleMusicBarSymmetricCollapse: Bool
+    @Published private(set) var safariBarScrollCollapseEnabled: Bool
+    @Published private(set) var showMainWindowAmbientBackground: Bool
+    @Published private(set) var mainWindowAmbientBackgroundIntensity: Double
+    @Published private(set) var lowPowerMode: Bool
+    @Published private(set) var keepNowPlayingAwake: Bool
+
+    private init() {
+        let s = SettingsManager.shared
+        appearance = s.appearance
+        enhancedFeaturesEnabled = s.enhancedFeaturesEnabled
+        iosBottomBarStyle = s.iosBottomBarStyle
+        appleMusicBarSymmetricCollapse = s.appleMusicBarSymmetricCollapse
+        safariBarScrollCollapseEnabled = s.safariBarScrollCollapseEnabled
+        showMainWindowAmbientBackground = s.showMainWindowAmbientBackground
+        mainWindowAmbientBackgroundIntensity = s.mainWindowAmbientBackgroundIntensity
+        lowPowerMode = s.lowPowerMode
+        keepNowPlayingAwake = s.keepNowPlayingAwake
+
+        s.$appearance.removeDuplicates().assign(to: &$appearance)
+        s.$enhancedFeaturesEnabled.removeDuplicates().assign(to: &$enhancedFeaturesEnabled)
+        s.$iosBottomBarStyle.removeDuplicates().assign(to: &$iosBottomBarStyle)
+        s.$appleMusicBarSymmetricCollapse.removeDuplicates().assign(to: &$appleMusicBarSymmetricCollapse)
+        s.$safariBarScrollCollapseEnabled.removeDuplicates().assign(to: &$safariBarScrollCollapseEnabled)
+        s.$showMainWindowAmbientBackground.removeDuplicates().assign(to: &$showMainWindowAmbientBackground)
+        s.$mainWindowAmbientBackgroundIntensity.removeDuplicates().assign(to: &$mainWindowAmbientBackgroundIntensity)
+        s.$lowPowerMode.removeDuplicates().assign(to: &$lowPowerMode)
+        s.$keepNowPlayingAwake.removeDuplicates().assign(to: &$keepNowPlayingAwake)
+    }
+}
+
+private struct IOSAmbientBackgroundLayer: View {
+    @ObservedObject var artworkStore: NowPlayingArtworkStore
+    @ObservedObject private var rootSettings = IOSRootChromeSettings.shared
+
+    var body: some View {
+        if rootSettings.showMainWindowAmbientBackground {
+            MainWindowAmbientBackground(
+                colors: artworkStore.colors,
+                intensity: rootSettings.mainWindowAmbientBackgroundIntensity
+            )
+            .ignoresSafeArea()
+        }
+    }
+}
+
+private struct IOSUpdaterSheetModifier: ViewModifier {
+    @ObservedObject private var updater = IOSUpdater.shared
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $updater.showSheet) {
+            IOSUpdaterSheet()
+        }
+    }
+}
 enum IPadChrome {
     case native
     case legacy
@@ -804,11 +880,14 @@ public struct IOSMainWindow: View {
     // land back with a flash in place of, the mini player. What follows the
     // flags reads them in the `PlayerChrome…` modifiers below.
     private var player: PlayerService { PlayerService.shared }
-    @StateObject private var account = AccountStore.shared
-    @StateObject private var settings = SettingsManager.shared
-    @StateObject private var toasts = ToastCenter.shared
-    @StateObject private var updater = IOSUpdater.shared
-    @StateObject private var artworkStore = NowPlayingArtworkStore()
+    private var account: AccountStore { AccountStore.shared }
+    private var settings: SettingsManager { SettingsManager.shared }
+    private var toasts: ToastCenter { ToastCenter.shared }
+    @ObservedObject private var accountSession = IOSRootAccountSession.shared
+    @ObservedObject private var rootSettings = IOSRootChromeSettings.shared
+    // Reference type stored in @State (not @StateObject) so artwork/palette loads
+    // never invalidate IOSMainWindow.body; only IOSAmbientBackgroundLayer & NowPlayingView observe it.
+    @State private var artworkStore = NowPlayingArtworkStore()
     @State private var pendingPlayerDestination: (() -> Void)?
     @State private var destinationRouter = DestinationRouter()
     @State private var loginRouter = ActionRouter()
@@ -821,10 +900,50 @@ public struct IOSMainWindow: View {
         UIDevice.current.userInterfaceIdiom == .phone && verticalSizeClass == .compact
     }
 
+    private var activeBottomBarStyle: IOSBottomBarStyle {
+        guard UIDevice.current.userInterfaceIdiom == .phone,
+              !isPhoneLandscape,
+              rootSettings.enhancedFeaturesEnabled else {
+            return .native
+        }
+        return rootSettings.iosBottomBarStyle
+    }
+
+    /// On iOS 26+, `.native` uses Apple's native Liquid Glass `TabView`.
+    /// `.appleMusicCollapsible` uses our symmetric 3-piece `[推荐/探索] [迷你播控] [音乐库]` collapsible bar
+    /// by default (`appleMusicBarSymmetricCollapse == true`, Issue #30), or hands off to iOS 26's
+    /// native 2-piece collapse when the user turns symmetric collapse off.
+    /// `.safariCompact` always renders our Safari compact glass capsule across iOS 16–27.
+    private var usesCustomBottomBar: Bool {
+        if activeBottomBarStyle == .safariCompact {
+            return true
+        }
+        if activeBottomBarStyle == .appleMusicCollapsible {
+            if rootSettings.appleMusicBarSymmetricCollapse {
+                return true
+            }
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                return false
+            }
+            #endif
+            return true
+        }
+        return false
+    }
+
+    private var customBottomBarClearance: CGFloat {
+        switch activeBottomBarStyle {
+        case .native: return 0
+        case .safariCompact: return 74
+        case .appleMusicCollapsible: return usesCustomBottomBar ? 126 : 0
+        }
+    }
+
     /// The app's intended scheme, read on this ancestor so the search-active
     /// tab environment can't invert it (#31).
     private var resolvedColorScheme: ColorScheme {
-        settings.appearance.colorScheme ?? systemColorScheme
+        rootSettings.appearance.colorScheme ?? systemColorScheme
     }
 
     @State private var selectedTab: IOSTab = .home
@@ -869,24 +988,26 @@ public struct IOSMainWindow: View {
             .modifier(AddToPlaylistPresentation())
             .environmentObject(player)
             .environmentObject(account)
-        .onChange(of: account.sessionRevision) { _ in
+        .onChange(of: accountSession.sessionRevision) { _ in
             homePath = []; searchPath = []; libraryPath = []; iPadPath = []
         }
             .environmentObject(settings)
             .environmentObject(toasts)
             .environmentObject(artworkStore)
             .tint(Theme.accent)
-            .preferredColorScheme(settings.appearance.colorScheme)
+            .preferredColorScheme(rootSettings.appearance.colorScheme)
             // `.preferredColorScheme(nil)` does not reliably hand a fixed theme
             // back to the system; set the windows' own style too.
-            .onAppear { Self.applyWindowStyle(settings.appearance) }
-            .onChange(of: settings.appearance) { Self.applyWindowStyle($0) }
+            .onAppear { Self.applyWindowStyle(rootSettings.appearance) }
+            .onChange(of: rootSettings.appearance) { Self.applyWindowStyle($0) }
             .environment(\.openLogin, loginRouter.action { showLogin = true })
             .environment(\.openDestination, destinationRouter.action(openDestination))
             .modifier(PlaybackLifecycle())
             .modifier(PluginInterfaceHost())
-            .modifier(PlayerChromeGate { ScreenAwake(enabled: settings.keepNowPlayingAwake && $0) })
+            .modifier(PlayerChromeGate { ScreenAwake(enabled: !rootSettings.lowPowerMode && rootSettings.keepNowPlayingAwake && $0) })
             .task {
+                // Skip eager Metal shader warmup on launch when Low Power Mode is active.
+                guard !settings.lowPowerMode else { return }
                 // Prepare independently of authentication/download setup and page transitions.
                 _ = await ArtworkFlowRenderer.prepared()
             }
@@ -900,18 +1021,22 @@ public struct IOSMainWindow: View {
             .task(id: needsSharedArtwork) {
                 artworkStore.setArtworkNeeded(needsSharedArtwork)
             }
-            .sheet(isPresented: $updater.showSheet) {
-                IOSUpdaterSheet()
-            }
+            .modifier(IOSUpdaterSheetModifier())
             .loginSheet(isPresented: $showLogin)
+            .modifier(PlayerChromeGate { QuickHubSheetModifier(enabled: !$0, player: player) })
+            .modifier(CarPlayDynamicLyricsPromptModifier(player: player))
+            .background(TwoFingerLongPressHost {
+                StudioQuickHubController.shared.open()
+            })
             .modifier(FirstLaunchOnboarding())
+            .modifier(RemoteAnnouncementHost())
+            .modifier(MusicVideoPresentationHost())
             .modifier(PlayerChromeTopOverlay(toasts: toasts))
-            .animation(.spring(duration: 0.3), value: toasts.current)
     }
 
     /// The player loads its own artwork; the shared copy serves the ambient background.
     private var needsSharedArtwork: Bool {
-        settings.showMainWindowAmbientBackground
+        rootSettings.showMainWindowAmbientBackground
     }
 
     @ViewBuilder
@@ -969,7 +1094,7 @@ public struct IOSMainWindow: View {
                     .environmentObject(toasts)
                     .environmentObject(artworkStore)
                     .tint(Theme.accent)
-                    .preferredColorScheme(settings.appearance.colorScheme)
+                    .preferredColorScheme(rootSettings.appearance.colorScheme)
                     .environment(\.openLogin, loginRouter.action { showLogin = true })
                     .environment(\.openDestination, destinationRouter.action(openDestination))
                     // iPadOS 16 does not keep scenePhase current inside a
@@ -1042,13 +1167,7 @@ public struct IOSMainWindow: View {
                     }
                 }
                 .overlay {
-                    if settings.showMainWindowAmbientBackground {
-                        MainWindowAmbientBackground(
-                            colors: artworkStore.colors,
-                            intensity: settings.mainWindowAmbientBackgroundIntensity
-                        )
-                        .ignoresSafeArea()
-                    }
+                    IOSAmbientBackgroundLayer(artworkStore: artworkStore)
                 }
         }
     }
@@ -1087,22 +1206,37 @@ public struct IOSMainWindow: View {
         }
         .modifier(MiniPlayerAccessoryModifier(
             transitionNamespace: nowPlayingTransition,
-            isEnabled: !isPhoneLandscape
+            isEnabled: !isPhoneLandscape && !usesCustomBottomBar
         ))
     }
 
     #if compiler(>=6.2)
     @available(iOS 26.0, *)
     private var iOS26TabInterface: some View {
-        iOS26TabView
-            .tabBarMinimizeBehavior(.never)
-            // Turned, the tab bar gives way to `LandscapeChromeBar`. Neither is done with
-            // modifiers on the tabs themselves (`.toolbar(_:for: .tabBar)`,
-            // `.safeAreaInset`): with those in place the bar's bottom accessory stopped
-            // being found as the Now Playing zoom source, so the player grew out of, and
-            // shrank back into, the middle of the screen.
-            .contentMargins(.bottom, isPhoneLandscape ? LandscapeChromeBar.height : 0)
-            .background(NativeTabBarVisibility(hidesBar: isPhoneLandscape))
+        let shouldMinimizeOnScroll = activeBottomBarStyle == .appleMusicCollapsible
+            && rootSettings.safariBarScrollCollapseEnabled
+            && !isPhoneLandscape
+        let hidesNativeBar = isPhoneLandscape || activeBottomBarStyle == .safariCompact
+        return ZStack(alignment: .bottom) {
+            iOS26TabView
+                .tabBarMinimizeBehavior(shouldMinimizeOnScroll ? .onScrollDown : .never)
+                // Turned, the tab bar gives way to `LandscapeChromeBar`. Neither is done with
+                // modifiers on the tabs themselves (`.toolbar(_:for: .tabBar)`,
+                // `.safeAreaInset`): with those in place the bar's bottom accessory stopped
+                // being found as the Now Playing zoom source, so the player grew out of, and
+                // shrank back into, the middle of the screen.
+                .contentMargins(.bottom, isPhoneLandscape ? LandscapeChromeBar.height : customBottomBarClearance)
+                .background(NativeTabBarVisibility(hidesBar: hidesNativeBar))
+
+            if activeBottomBarStyle == .safariCompact {
+                SafariCompactBottomBar(
+                    selectedTab: tabSelection,
+                    onReselect: popToRoot,
+                    transitionNamespace: nowPlayingTransition
+                )
+                .padding(.bottom, 6)
+            }
+        }
     }
 
     @available(iOS 26.0, *)
@@ -1114,7 +1248,7 @@ public struct IOSMainWindow: View {
             // A regular tab: the search field lives in the page, not the bar,
             // and the 精选 playlist shelves sit under it.
             Tab("探索", systemImage: "safari", value: .search) {
-                tabStack(.search) { SearchView(query: "").id(account.sessionRevision) }
+                tabStack(.search) { SearchView(query: "").id(accountSession.sessionRevision) }
             }
             Tab(value: .library) {
                 tabStack(.library) { LibraryView(showLogin: $showLogin) }
@@ -1144,7 +1278,7 @@ public struct IOSMainWindow: View {
                 let width = proxy.size.width + proxy.safeAreaInsets.leading + proxy.safeAreaInsets.trailing
                 ZStack {
                     page(.home, width: width) { tabStack(.home) { HomeView() } }
-                    page(.search, width: width) { tabStack(.search) { SearchView(query: "").id(account.sessionRevision) } }
+                    page(.search, width: width) { tabStack(.search) { SearchView(query: "").id(accountSession.sessionRevision) } }
                     page(.library, width: width) { tabStack(.library) { LibraryView(showLogin: $showLogin) } }
                 }
             }
@@ -1152,10 +1286,29 @@ public struct IOSMainWindow: View {
             .onChange(of: selectedTab) { pagerTab = $0 }
 
             if !isPhoneLandscape {
-                GlassTabBar(items: IOSTab.barItems, selection: tabSelection, onReselect: popToRoot)
-                    .frame(height: Theme.Layout.FloatingChrome.tabBarHeight)
-                    .padding(.horizontal, Theme.Layout.FloatingChrome.horizontalMargin)
-                    .padding(.bottom, Theme.Layout.FloatingChrome.bottomMargin)
+                if activeBottomBarStyle == .safariCompact {
+                    SafariCompactBottomBar(
+                        selectedTab: tabSelection,
+                        onReselect: popToRoot,
+                        transitionNamespace: nowPlayingTransition
+                    )
+                    .padding(.bottom, 8)
+                } else if activeBottomBarStyle == .appleMusicCollapsible {
+                    AppleMusicCollapsibleTabBar(
+                        selectedTab: tabSelection,
+                        onReselect: popToRoot,
+                        onOpenSearch: {
+                            searchPath = []
+                        },
+                        transitionNamespace: nowPlayingTransition
+                    )
+                    .padding(.bottom, 8)
+                } else {
+                    GlassTabBar(items: IOSTab.barItems, selection: tabSelection, onReselect: popToRoot)
+                        .frame(height: Theme.Layout.FloatingChrome.tabBarHeight)
+                        .padding(.horizontal, Theme.Layout.FloatingChrome.horizontalMargin)
+                        .padding(.bottom, Theme.Layout.FloatingChrome.bottomMargin)
+                }
             }
         }
     }
@@ -1534,6 +1687,55 @@ private struct PlayerChromeGate<Gated: ViewModifier>: ViewModifier {
     }
 }
 
+private struct QuickHubSheetModifier: ViewModifier {
+    let enabled: Bool
+    let player: PlayerService
+    @ObservedObject private var quickHub = StudioQuickHubController.shared
+    @ObservedObject private var settings = SettingsManager.shared
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: Binding(
+            get: { enabled && quickHub.isPresented },
+            set: { if !$0 { quickHub.isPresented = false } }
+        )) {
+            StudioQuickHubSheet()
+                .environmentObject(player)
+                .environmentObject(settings)
+                .environmentObject(AccountStore.shared)
+        }
+    }
+}
+
+/// Prompts once on iPhone when Apple CarPlay connects so the user can turn on
+/// full-screen Folia dynamic lyrics with a single tap (controlled by Settings).
+private struct CarPlayDynamicLyricsPromptModifier: ViewModifier {
+    let player: PlayerService
+    @ObservedObject private var settings = SettingsManager.shared
+    @State private var showPrompt = false
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: .codaCarPlayDidConnect)) { _ in
+                guard settings.carPlayDynamicLyricsPromptEnabled,
+                      !settings.foliaKineticLyricsEnabled else { return }
+                showPrompt = true
+            }
+            .alert("已连接 Apple CarPlay", isPresented: $showPrompt) {
+                Button("立即开启") {
+                    settings.foliaKineticLyricsEnabled = true
+                    player.showNowPlaying = true
+                    ToastCenter.shared.show("已开启全屏 Folia 动态歌词舞台")
+                }
+                Button("不再提醒", role: .destructive) {
+                    settings.carPlayDynamicLyricsPromptEnabled = false
+                }
+                Button("暂不", role: .cancel) {}
+            } message: {
+                Text("是否在手机端一键开启全屏 Folia 动态歌词舞台？车机屏幕将继续遵循苹果 CarPlay 规范展示标准播控与同步歌词。")
+            }
+    }
+}
+
 /// The player's cover, bound to `PlayerChromeState` here so presenting and
 /// dismissing it re-renders only this modifier, not the window.
 private struct PlayerChromeCover<Cover: View>: ViewModifier {
@@ -1581,8 +1783,9 @@ private struct PlayerChromeTopOverlay: ViewModifier {
                     }
                 }
                 .padding(.top, 8)
+                .animation(.spring(duration: 0.3), value: toasts.current)
+                .animation(.spring(duration: 0.35), value: chrome.hasCurrentTrack)
             }
-            .animation(.spring(duration: 0.35), value: chrome.hasCurrentTrack)
     }
 }
 
@@ -1605,7 +1808,7 @@ private struct ScreenAwake: ViewModifier {
     }
 }
 
-private enum NowPlayingTransitionID {
+enum NowPlayingTransitionID {
     static let surface = "now-playing-surface"
 }
 

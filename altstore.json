@@ -1,0 +1,26 @@
+{
+  "name": "Coda-public",
+  "subtitle": "独立维护的 Coda fork · Native music client",
+  "description": "基于 Wow-CaiCai/Coda，并完整迁移 91vrvd/Coda v1.5.0 功能的独立公开分支。此仓库尚未发布独立安装包；iOS IPA 发布后需由用户自行签名安装。\n\nAn independently maintained public fork based on Wow-CaiCai/Coda with features migrated from 91vrvd/Coda v1.5.0. No fork-specific release package is published yet.",
+  "iconURL": "https://raw.githubusercontent.com/guaishouxiaoqi/Coda-public/main/docs/assets/icon.png",
+  "website": "https://github.com/guaishouxiaoqi/Coda-public",
+  "tintColor": "#EC4949",
+  "featuredApps": ["wow.caicai.coda"],
+  "apps": [
+    {
+      "name": "Coda-public",
+      "bundleIdentifier": "wow.caicai.coda",
+      "developerName": "guaishouxiaoqi",
+      "subtitle": "独立维护的 Coda fork",
+      "localizedDescription": "基于 Wow-CaiCai/Coda，并迁移 91vrvd/Coda v1.5.0 功能。此仓库尚未发布独立 IPA。\n\nAn independently maintained fork. No fork-specific IPA has been published yet.",
+      "iconURL": "https://raw.githubusercontent.com/guaishouxiaoqi/Coda-public/main/docs/assets/icon.png",
+      "tintColor": "#EC4949",
+      "category": "entertainment",
+      "versions": [],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ]
+}

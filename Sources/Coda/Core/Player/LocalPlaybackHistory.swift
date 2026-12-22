@@ -16,7 +16,8 @@ final class LocalPlaybackHistory: ObservableObject {
 
     private enum Operation {
         case play(RecentSongPlayRecord)
-        case clear
+        case clear(MusicProvider?)
+        case clearUncached(MusicProvider?, Set<Int>)
     }
 
     private nonisolated static let log = Logger(subsystem: "wow.caicai.coda", category: "local-history")
@@ -46,7 +47,17 @@ final class LocalPlaybackHistory: ObservableObject {
             for operation in pending {
                 switch operation {
                 case .play(let record): result = Self.inserting(record, into: result)
-                case .clear: result = []
+                case .clear(let provider):
+                    if let provider {
+                        result.removeAll { $0.song.provider == provider }
+                    } else {
+                        result = []
+                    }
+                case .clearUncached(let provider, let cachedIDs):
+                    result.removeAll { record in
+                        if let provider, record.song.provider != provider { return false }
+                        return !cachedIDs.contains(record.song.id)
+                    }
                 }
             }
             let changed = !pending.isEmpty
@@ -71,12 +82,29 @@ final class LocalPlaybackHistory: ObservableObject {
         }
     }
 
-    func clear() {
+    func clear(provider: MusicProvider? = nil) {
         if isLoaded {
-            records = []
+            if let provider {
+                records.removeAll { $0.song.provider == provider }
+            } else {
+                records = []
+            }
             save()
         } else {
-            pending = [.clear]
+            pending.append(.clear(provider))
+            Task { await load() }
+        }
+    }
+
+    func clearUncached(provider: MusicProvider? = nil, keeping cachedIDs: Set<Int>) {
+        if isLoaded {
+            records.removeAll { record in
+                if let provider, record.song.provider != provider { return false }
+                return !cachedIDs.contains(record.song.id)
+            }
+            save()
+        } else {
+            pending.append(.clearUncached(provider, cachedIDs))
             Task { await load() }
         }
     }
@@ -128,6 +156,7 @@ final class LocalHistoryRecorder {
     private let log: ListeningLog
     private let clock: () -> TimeInterval
     private let now: () -> Date
+    private let isLoggingEnabled: () -> Bool
     private var track: Track?
     private var listening = PlaybackListeningAccumulator()
     private var recorded = false
@@ -136,11 +165,16 @@ final class LocalHistoryRecorder {
 
     init(history: LocalPlaybackHistory? = nil, log: ListeningLog? = nil,
          clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-         now: @escaping () -> Date = { .now }) {
+         now: @escaping () -> Date = { .now },
+         isLoggingEnabled: (() -> Bool)? = nil) {
         self.history = history ?? .shared
-        self.log = log ?? .shared
+        let resolvedLog = log ?? .shared
+        self.log = resolvedLog
         self.clock = clock
         self.now = now
+        self.isLoggingEnabled = isLoggingEnabled ?? {
+            resolvedLog === ListeningLog.shared ? SettingsManager.shared.listeningStatsEnabled : true
+        }
     }
 
     func begin(_ track: Track) {
@@ -179,6 +213,7 @@ final class LocalHistoryRecorder {
     }
 
     private func logListening() {
+        guard isLoggingEnabled() else { return }
         guard let track, var event, listening.seconds > loggedSeconds else { return }
         event.seconds = listening.seconds
         self.event = event

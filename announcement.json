@@ -1,0 +1,16 @@
+{
+  "id": "coda-public-0.1.9-inactive",
+  "enabled": false,
+  "badge": "项目公告",
+  "title": "",
+  "message": "",
+  "ctaTitle": "",
+  "ctaURL": "",
+  "actions": [],
+  "dismissTitle": "我知道了",
+  "imageURL": "",
+  "minVersion": "",
+  "maxVersion": "",
+  "expiresAt": "",
+  "showOnce": true
+}

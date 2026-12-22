@@ -44,13 +44,12 @@ actor ImageCache {
         self.maximumDiskBytes = max(0, maximumDiskBytes)
         self.now = now
         #if os(macOS)
-        // Keep covers across an aggregated multi-platform recommendation page
-        // and large playlists resident so scrolling back and forth never thrashes disk/decode.
-        memory.countLimit = 2_000
-        memory.totalCostLimit = 192 * 1024 * 1024
+        // Balanced macOS memory cap: fast playlist scrolling without multi-GB RAM spikes.
+        memory.countLimit = 800
+        memory.totalCostLimit = 112 * 1024 * 1024
         #else
-        memory.countLimit = 300
-        memory.totalCostLimit = 64 * 1024 * 1024
+        memory.countLimit = 260
+        memory.totalCostLimit = 56 * 1024 * 1024
         #endif
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
@@ -297,7 +296,15 @@ actor ImageCache {
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
             return thumbnailLimit(for: url) == nil ? PlatformImage(data: data) : nil
         }
-        return platformImage(image)
+        let decoded = platformImage(image)
+        #if os(iOS)
+        // Pre-decompress scrolling list thumbnails off the main thread so Core Animation
+        // uploads GPU-ready bitmaps without first-draw hitches during 120Hz scrolling.
+        if let limit = thumbnailLimit(for: url), limit <= 360 {
+            return decoded.preparingForDisplay() ?? decoded
+        }
+        #endif
+        return decoded
     }
 
     private static func platformImage(_ image: CGImage) -> PlatformImage {
@@ -437,9 +444,9 @@ struct CachedAsyncImage<Placeholder: View>: View {
         // synchronously when the URL changes, before the new task runs.
         let image = imageState.image(for: url) ?? url.flatMap({ ImageCache.shared.cachedImage(for: $0) })
         ZStack {
-            // Without a crossfade the placeholder is fully covered once the
-            // cover is present; skip drawing it under every scrolling row.
-            if image == nil || animated {
+            // Only keep the placeholder mounted while the image is missing so loaded
+            // covers don't pay permanent background overdraw on every scrolled cell.
+            if image == nil {
                 placeholder()
             }
             if let image {

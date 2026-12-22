@@ -828,10 +828,10 @@ public struct IOSMainWindow: View {
     }
 
     @State private var selectedTab: IOSTab = .home
-    /// The tab the iOS 16–25 tab stack is moved to. Only the push animates; the pages
+    /// The tab the phone tab stack is moved to. Only the push animates; the pages
     /// themselves change at once, so nothing inside them drifts.
     @State private var pagerTab: IOSTab = .home
-    /// The tab being pushed out while the next is pushed in (iOS 16–25 tab stack).
+    /// The tab being pushed out while the next is pushed in.
     @State private var leavingTab: IOSTab?
     @State private var slideCount = 0
     /// The iOS 26 TabView's own selection. A plain `@State` binding, like the one 0.1.4
@@ -842,6 +842,7 @@ public struct IOSMainWindow: View {
 
     @State private var showLogin = false
     @State private var homePath: [Destination] = []
+    @State private var explorePath: [Destination] = []
     @State private var searchPath: [Destination] = []
     @State private var libraryPath: [Destination] = []
     @State private var iPadPath: [Destination] = []
@@ -868,9 +869,9 @@ public struct IOSMainWindow: View {
             .modifier(PlayerChromeGate { MeteredDownloadAlert(enabled: !$0) })
             .modifier(AddToPlaylistPresentation())
             .environmentObject(player)
-            .environmentObject(account)
+        .environmentObject(account)
         .onChange(of: account.sessionRevision) { _ in
-            homePath = []; searchPath = []; libraryPath = []; iPadPath = []
+            homePath = []; explorePath = []; searchPath = []; libraryPath = []; iPadPath = []
         }
             .environmentObject(settings)
             .environmentObject(toasts)
@@ -1074,17 +1075,7 @@ public struct IOSMainWindow: View {
 
     @ViewBuilder
     private var tabInterface: some View {
-        Group {
-            #if compiler(>=6.2)
-            if #available(iOS 26.0, *) {
-                iOS26TabInterface
-            } else {
-                customTabInterface
-            }
-            #else
-            customTabInterface
-            #endif
-        }
+        customTabInterface
         .modifier(MiniPlayerAccessoryModifier(
             transitionNamespace: nowPlayingTransition,
             isEnabled: !isPhoneLandscape
@@ -1111,10 +1102,13 @@ public struct IOSMainWindow: View {
             Tab("推荐", systemImage: "house", value: .home) {
                 tabStack(.home) { HomeView() }
             }
-            // A regular tab: the search field lives in the page, not the bar,
-            // and the 精选 playlist shelves sit under it.
-            Tab("探索", systemImage: "safari", value: .search) {
-                tabStack(.search) { SearchView(query: "").id(account.sessionRevision) }
+            Tab("探索", systemImage: "safari", value: .explore) {
+                tabStack(.explore) { ExploreView() }
+            }
+            Tab("搜索", systemImage: "magnifyingglass", value: .search) {
+                tabStack(.search) {
+                    SearchView(query: "", showsExploreWhenEmpty: false).id(account.sessionRevision)
+                }
             }
             Tab(value: .library) {
                 tabStack(.library) { LibraryView(showLogin: $showLogin) }
@@ -1144,7 +1138,12 @@ public struct IOSMainWindow: View {
                 let width = proxy.size.width + proxy.safeAreaInsets.leading + proxy.safeAreaInsets.trailing
                 ZStack {
                     page(.home, width: width) { tabStack(.home) { HomeView() } }
-                    page(.search, width: width) { tabStack(.search) { SearchView(query: "").id(account.sessionRevision) } }
+                    page(.explore, width: width) { tabStack(.explore) { ExploreView() } }
+                    page(.search, width: width) {
+                        tabStack(.search) {
+                            SearchView(query: "", showsExploreWhenEmpty: false).id(account.sessionRevision)
+                        }
+                    }
                     page(.library, width: width) { tabStack(.library) { LibraryView(showLogin: $showLogin) } }
                 }
             }
@@ -1152,7 +1151,7 @@ public struct IOSMainWindow: View {
             .onChange(of: selectedTab) { pagerTab = $0 }
 
             if !isPhoneLandscape {
-                GlassTabBar(items: IOSTab.barItems, selection: tabSelection, onReselect: popToRoot)
+                IOSBottomNavigationBar(selection: tabSelection, onReselect: popToRoot)
                     .frame(height: Theme.Layout.FloatingChrome.tabBarHeight)
                     .padding(.horizontal, Theme.Layout.FloatingChrome.horizontalMargin)
                     .padding(.bottom, Theme.Layout.FloatingChrome.bottomMargin)
@@ -1226,13 +1225,12 @@ public struct IOSMainWindow: View {
     private var tabSelection: Binding<IOSTab> {
         Binding(get: { selectedTab }, set: { tab in
             guard tab != selectedTab else { return }
-            // Native tab taps have already swapped the pages by now; the push still runs.
-            slide(forward: Self.order(of: tab) > Self.order(of: selectedTab), tapped: true) { selectedTab = tab }
+            slide(forward: Self.order(of: tab) > Self.order(of: selectedTab)) { selectedTab = tab }
         })
     }
 
     private static func order(of tab: IOSTab) -> Int {
-        IOSTab.barItems.firstIndex { $0.tab == tab } ?? 0
+        IOSTab.allCases.firstIndex(of: tab) ?? 0
     }
 
     /// Landscape Cover Flow comes in from the side the next page does, and leaves towards
@@ -1248,32 +1246,15 @@ public struct IOSMainWindow: View {
 
     /// Makes a change of page as a push from one side: tabs, landscape shortcuts and
     /// Cover Flow coming or going all move the same way, with the same timing.
-    /// `tapped`: the native tab bar chose the tab itself, before this runs.
-    private func slide(forward: Bool, tapped: Bool = false, _ change: @escaping () -> Void) {
+    private func slide(forward: Bool, _ change: @escaping () -> Void) {
         PageSlideDirection.forward = forward
         PageSlideDirection.leavingForward = forward
         let from = selectedTab
         leavingTab = from
-        // A tab chosen from code (the landscape bar): the native tab view would fade the
-        // pages over each other, so the shown page is covered with its own picture first.
-        var prepared: NativeTabPush.Prepared?
-        if #available(iOS 26.0, *), !reduceMotion, !tapped { prepared = NativeTabPush.prepare() }
-        let coverFlowBefore = isCoverFlowUp
         change()
         guard selectedTab != from else {
-            prepared?.cancel()
             leavingTab = nil
             return settle()
-        }
-        if #available(iOS 26.0, *), !reduceMotion {
-            let tabForward = Self.order(of: selectedTab) > Self.order(of: from)
-            // A page under Cover Flow is never shown in landscape: not the one it covered,
-            // nor the one it is coming in over, which the tab view swaps in some frames
-            // before Cover Flow's own push catches up.
-            if let prepared {
-                prepared.run(forward: tabForward, tab: Self.order(of: selectedTab),
-                             hidesOld: coverFlowBefore, hidesNew: isCoverFlowUp)
-            } else { NativeTabPush.push(forward: tabForward) }
         }
         withAnimation(reduceMotion ? nil : AppAnimation.PageSlide.animation) { pagerTab = selectedTab }
         settle()
@@ -1308,6 +1289,7 @@ public struct IOSMainWindow: View {
     private func popToRoot(_ tab: IOSTab) {
         switch tab {
         case .home: homePath = []
+        case .explore: explorePath = []
         case .search: searchPath = []
         case .library: libraryPath = []
         }
@@ -1364,6 +1346,7 @@ public struct IOSMainWindow: View {
     private func binding(for tab: IOSTab) -> Binding<[Destination]> {
         switch tab {
         case .home: return $homePath
+        case .explore: return $explorePath
         case .search: return $searchPath
         case .library: return $libraryPath
         }
@@ -1807,41 +1790,15 @@ private final class TabAccessoryGlassSync {
 
 #endif
 
-/// Docks the mini player above the tab bar on every release: the same bar and, from
-/// iOS 18 on, the same system zoom into the player. iOS 26 holds it as the tab bar's own
-/// accessory and gives it Liquid Glass; before that the app places it over `GlassTabBar`,
-/// on the system material.
+/// Docks the mini player above the custom tab bar on every release, with the same
+/// glass surface and Now Playing zoom source across iOS versions.
 private struct MiniPlayerAccessoryModifier: ViewModifier {
     let transitionNamespace: Namespace.ID
     /// Off while the phone is turned: `LandscapeChromeBar` carries the mini player.
     let isEnabled: Bool
 
-    /// Always attached so the TabView keeps its identity: adding the
-    /// accessory later would rebuild every tab on first playback.
-    ///
-    /// Nothing here may change when the player opens or closes: a different
-    /// accessory value makes SwiftUI hand UIKit a fresh, still empty accessory
-    /// view in that update, and the zoom, finding no source in it, grows out
-    /// of the middle of the screen. The same happens when any tab's root view
-    /// differs on each body pass (see `SettingsDestinationRouting` in LibraryView.swift).
-    ///
-    /// As in MeloX, a turned phone has no accessory content at all on iOS 26.0,
-    /// which has no `isEnabled:`; otherwise its zoom source would share its ID
-    /// with `LandscapeChromeBar`'s while out of sight.
     func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.1, *) {
-            content.tabViewBottomAccessory(isEnabled: isEnabled) { accessory }
-        } else if #available(iOS 26.0, *) {
-            content.tabViewBottomAccessory {
-                if isEnabled { accessory }
-            }
-        } else {
-            docked(content)
-        }
-        #else
         docked(content)
-        #endif
     }
 
     private func docked(_ content: Content) -> some View {

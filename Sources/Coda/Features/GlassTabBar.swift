@@ -1,16 +1,25 @@
 import QuartzCore
 import SwiftUI
 
-enum IOSTab: Hashable {
-    case home, search, library
+enum IOSTab: Hashable, CaseIterable {
+    case home, explore, search, library
+
+    var bottomBarAccessibilityID: String {
+        switch self {
+        case .home: "bottomTab.home"
+        case .explore: "bottomTab.explore"
+        case .search: "bottomTab.search"
+        case .library: "bottomTab.library"
+        }
+    }
 }
 
 extension IOSTab {
-    /// Bottom navigation order shared by iPhone and compact windows.
+    /// Three destinations inside the capsule; the library has its own round button.
     static let barItems: [GlassTabBar.Item] = [
         .init(tab: .home, title: "推荐", icon: "house"),
-        .init(tab: .search, title: "探索", icon: "safari"),
-        .init(tab: .library, title: "音乐库", icon: NavigationSymbol.library),
+        .init(tab: .explore, title: "探索", icon: "safari"),
+        .init(tab: .search, title: "搜索", icon: "magnifyingglass"),
     ]
 }
 
@@ -93,16 +102,19 @@ struct GlassTabBar: View {
         GeometryReader { geo in
             let count = max(items.count, 1)
             let cellW = max(geo.size.width, 1) / CGFloat(count)
-            let selectedIndex = items.firstIndex { $0.tab == selection } ?? 0
-            let restX = cellW * (CGFloat(selectedIndex) + 0.5)
+            let selectedIndex: Int? = items.firstIndex { $0.tab == selection }
+            let restX = cellW * (CGFloat(selectedIndex ?? 0) + 0.5)
             let pillX = isDragging
                 ? min(max(dragX ?? restX, cellW / 2), geo.size.width - cellW / 2)
                 : restX
 
             ZStack(alignment: .leading) {
-                selectionPill
-                    .frame(width: cellW - 8, height: contentHeight)
-                    .position(x: pillX, y: geo.size.height / 2)
+                if selectedIndex != nil || isDragging {
+                    selectionPill
+                        .frame(width: cellW - 8, height: contentHeight)
+                        .position(x: pillX, y: geo.size.height / 2)
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                }
 
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     Button {
@@ -112,6 +124,7 @@ struct GlassTabBar: View {
                         itemLabel(item)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier(item.tab.bottomBarAccessibilityID)
                     .accessibilityAddTraits(selection == item.tab ? .isSelected : [])
                     .frame(width: cellW, height: contentHeight)
                     .position(x: cellW * (CGFloat(index) + 0.5), y: contentHeight / 2)
@@ -153,6 +166,71 @@ struct GlassTabBar: View {
                 let tab = items[index(for: value.location.x, cellW: cellW, count: count)].tab
                 withAnimation(settle) { selection = tab; dragX = nil; isDragging = false }
             }
+    }
+}
+
+/// Three sliding capsule items plus a separate round Music Library destination.
+struct IOSBottomNavigationBar: View {
+    @Binding var selection: IOSTab
+    var onReselect: (IOSTab) -> Void = { _ in }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            GlassTabBar(items: IOSTab.barItems, selection: $selection, onReselect: onReselect)
+                .frame(maxWidth: .infinity)
+            MusicLibraryCircleTabButton(selection: $selection, onReselect: onReselect)
+        }
+        .frame(height: Theme.Layout.FloatingChrome.tabBarHeight)
+    }
+}
+
+private struct MusicLibraryCircleTabButton: View {
+    @Binding var selection: IOSTab
+    let onReselect: (IOSTab) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var isSelected: Bool { selection == .library }
+    private let diameter = Theme.Layout.FloatingChrome.tabBarHeight
+    private var settle: Animation {
+        reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.82)
+    }
+
+    var body: some View {
+        Button {
+            if isSelected {
+                onReselect(.library)
+            } else {
+                withAnimation(settle) { selection = .library }
+            }
+        } label: {
+            LibraryStackIcon()
+                .frame(width: 27, height: 27)
+                .foregroundStyle(isSelected
+                                 ? AnyShapeStyle(Theme.accent)
+                                 : AnyShapeStyle(Color.primary.opacity(0.94)))
+                .frame(width: diameter, height: diameter)
+                .background {
+                    Circle().fill(colorScheme == .dark ? Color.black.opacity(0.36) : Color.white.opacity(0.82))
+                }
+                .modifier(FloatingGlassSurface(shape: Circle(), interactive: true))
+                .overlay {
+                    Circle()
+                        .stroke(isSelected
+                                ? Theme.accent.opacity(0.5)
+                                : (colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.11)),
+                                lineWidth: 0.55)
+                        .allowsHitTesting(false)
+                }
+                .scaleEffect(isSelected ? 1.03 : 1)
+                .animation(settle, value: isSelected)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("音乐库")
+        .accessibilityIdentifier(IOSTab.library.bottomBarAccessibilityID)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -376,13 +454,14 @@ enum LandscapeShortcut: Hashable {
     case tab(IOSTab)
     case library(Destination)
 
-    static let leading: [LandscapeShortcut] = [.tab(.home), .tab(.search), .tab(.library)]
+    static let leading: [LandscapeShortcut] = [.tab(.home), .tab(.explore), .tab(.search), .tab(.library)]
     static let trailing: [LandscapeShortcut] = [.library(.cloud), .library(.recents), .library(.downloaded), .library(.collections)]
 
     var icon: String {
         switch self {
         case .tab(.home): return "house"
-        case .tab(.search): return "safari"
+        case .tab(.explore): return "safari"
+        case .tab(.search): return "magnifyingglass"
         case .tab(.library): return NavigationSymbol.library
         case .library(.cloud): return "icloud"
         case .library(.recents): return "clock"
@@ -394,7 +473,8 @@ enum LandscapeShortcut: Hashable {
     var title: String {
         switch self {
         case .tab(.home): return String(localized: "推荐")
-        case .tab(.search): return String(localized: "探索")
+        case .tab(.explore): return String(localized: "探索")
+        case .tab(.search): return String(localized: "搜索")
         case .tab(.library): return String(localized: "音乐库")
         case .library(.cloud): return String(localized: "云盘")
         case .library(.recents): return String(localized: "最近")

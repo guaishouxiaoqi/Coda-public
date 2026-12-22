@@ -22,6 +22,27 @@ struct ExploreShelves: View {
     }
 }
 
+/// A dedicated Explore tab backed by the same chart and playlist shelves used by the legacy Explore page.
+struct ExploreView: View {
+    private var phoneLayout = PhonePageLayout()
+
+    var body: some View {
+        ScenePreservingScrollView {
+            VStack(alignment: .leading, spacing: HomeLayout.sectionSpacing) {
+                AppTabRootTitleHeader(pageGapBelow: HomeLayout.sectionSpacing + 8)
+                ExploreShelves()
+                PlayerClearanceSpacer()
+            }
+            .pageHeaderTopPadding(phoneLayout.contentInset - 8)
+            .appTabRootTitleLift(pageTopPadding: phoneLayout.contentInset - 8)
+            .padding(.bottom, phoneLayout.contentInset - 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .appTabRootNavigationTitle(String(localized: "探索"))
+        .accessibilityIdentifier("exploreTabRoot")
+    }
+}
+
 /// The charts of every aggregated platform in one shelf.
 private struct ExploreToplists: View {
     let providers: [MusicProvider]

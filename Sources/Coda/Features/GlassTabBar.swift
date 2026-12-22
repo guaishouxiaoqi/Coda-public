@@ -156,6 +156,25 @@ struct GlassTabBar: View {
     }
 }
 
+private enum BottomChromeStyle {
+    static let selectedTint = Color(red: 0.82, green: 0.31, blue: 0.34)
+    static let selectedPillLight = Color(red: 0.925, green: 0.925, blue: 0.925)
+    static let shadowRadius: CGFloat = 5
+    static let shadowY: CGFloat = 1
+
+    static func face(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? Color.black.opacity(0.36) : Color.white.opacity(0.82)
+    }
+
+    static func rim(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.11)
+    }
+
+    static func shadowOpacity(for colorScheme: ColorScheme) -> Double {
+        colorScheme == .dark ? 0.18 : 0.035
+    }
+}
+
 /// One tab bar item: icon over title, tinted when selected.
 struct TabBarItemLabel: View {
     struct Metrics {
@@ -191,8 +210,8 @@ struct TabBarItemLabel: View {
             }
         }
         .foregroundStyle(isSelected
-                         ? AnyShapeStyle(Theme.accent)
-                         : AnyShapeStyle(Color.primary.opacity(0.8)))
+                         ? AnyShapeStyle(BottomChromeStyle.selectedTint)
+                         : AnyShapeStyle(Color.primary.opacity(0.94)))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
     }
@@ -206,14 +225,7 @@ struct TabSelectionPill: View {
         Capsule(style: .continuous)
             .fill(colorScheme == .dark
                   ? Color.white.opacity(0.12)
-                  : Color.black.opacity(0.085))
-            .overlay {
-                Capsule(style: .continuous)
-                    .stroke(colorScheme == .dark
-                            ? Color.white.opacity(0.10)
-                            : Color.white.opacity(0.32), lineWidth: 0.75)
-                    .allowsHitTesting(false)
-            }
+                  : BottomChromeStyle.selectedPillLight)
     }
 }
 
@@ -222,12 +234,18 @@ struct LegacyTabSurface: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
-        content.modifier(FloatingGlassSurface(shape: Capsule(), interactive: true))
+        content
+            .background { Capsule().fill(BottomChromeStyle.face(for: colorScheme)) }
+            .modifier(FloatingGlassSurface(
+                shape: Capsule(),
+                interactive: true,
+                shadowOpacity: BottomChromeStyle.shadowOpacity(for: colorScheme),
+                shadowRadius: BottomChromeStyle.shadowRadius,
+                shadowY: BottomChromeStyle.shadowY
+            ))
             .overlay {
                 Capsule()
-                    .stroke(colorScheme == .dark
-                            ? Color.white.opacity(0.16)
-                            : Color.black.opacity(0.075), lineWidth: 0.75)
+                    .stroke(BottomChromeStyle.rim(for: colorScheme), lineWidth: 0.55)
                     .allowsHitTesting(false)
             }
     }
@@ -270,13 +288,19 @@ struct IOSMiniPlayerBar: View {
             // this out of a GlassEffectContainer: that lifts the glass into the container's
             // own views, and the zoom then flies a bare bar on an opaque white backing.
             content
+                .background { Capsule().fill(BottomChromeStyle.face(for: colorScheme)) }
                 .blocksTouchPassThrough(in: Capsule())
-                .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, isZoomSource: transitionNamespace != nil))
+                .modifier(FloatingGlassSurface(
+                    shape: Capsule(),
+                    interactive: true,
+                    isZoomSource: transitionNamespace != nil,
+                    shadowOpacity: BottomChromeStyle.shadowOpacity(for: colorScheme),
+                    shadowRadius: BottomChromeStyle.shadowRadius,
+                    shadowY: BottomChromeStyle.shadowY
+                ))
                 .overlay {
                     Capsule()
-                        .stroke(colorScheme == .dark
-                                ? Color.white.opacity(0.16)
-                                : Color.black.opacity(0.075), lineWidth: 0.75)
+                        .stroke(BottomChromeStyle.rim(for: colorScheme), lineWidth: 0.55)
                         .allowsHitTesting(false)
                 }
                 .modifier(MiniPlayerZoomSource(namespace: transitionNamespace))

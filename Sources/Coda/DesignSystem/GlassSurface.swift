@@ -321,7 +321,14 @@ struct FloatingGlassSurface<S: Shape>: ViewModifier {
     /// without the drawn shadow: the zoom only takes the glass, so the shadow would stay
     /// behind as an empty capsule, and a source wrapped around both is not found.
     var isZoomSource = false
+    var shadowOpacity: Double? = nil
+    var shadowRadius: CGFloat = 12
+    var shadowY: CGFloat = 4
     @Environment(\.colorScheme) private var colorScheme
+
+    private var shadowColor: Color {
+        Color.black.opacity(shadowOpacity ?? (colorScheme == .dark ? 0.22 : 0.09))
+    }
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -332,8 +339,8 @@ struct FloatingGlassSurface<S: Shape>: ViewModifier {
                 .clipShape(shape)
                 .background {
                     StaticDropShadow(shape: shape,
-                                     color: .black.opacity(colorScheme == .dark ? 0.22 : 0.09),
-                                     radius: 12, y: 4)
+                                     color: shadowColor,
+                                     radius: shadowRadius, y: shadowY)
                 }
         } else {
             nativeSurface(content)
@@ -350,16 +357,15 @@ struct FloatingGlassSurface<S: Shape>: ViewModifier {
 
     @ViewBuilder
     private func nativeSurface(_ content: Content) -> some View {
-        let shadow = Color.black.opacity(colorScheme == .dark ? 0.22 : 0.09)
         #if os(iOS)
         if #available(iOS 26.0, *) {
             if interactive {
                 content.compatGlass(interactive: true, in: shape)
-                    .shadow(color: shadow, radius: 12, y: 4)
+                    .shadow(color: shadowColor, radius: shadowRadius, y: shadowY)
             } else {
                 content.compatGlass(in: shape)
                     .clipShape(shape)
-                    .shadow(color: shadow, radius: 12, y: 4)
+                    .shadow(color: shadowColor, radius: shadowRadius, y: shadowY)
             }
         } else {
             // The legacy glass blurs whatever passes under it, so a shadow
@@ -369,18 +375,18 @@ struct FloatingGlassSurface<S: Shape>: ViewModifier {
                 .clipShape(shape)
                 .background {
                     if !isSystemZoomSource {
-                        StaticDropShadow(shape: shape, color: shadow, radius: 12, y: 4)
+                        StaticDropShadow(shape: shape, color: shadowColor, radius: shadowRadius, y: shadowY)
                     }
                 }
         }
         #else
         if #available(macOS 26.0, *), interactive {
             content.compatGlass(interactive: true, in: shape)
-                .shadow(color: shadow, radius: 12, y: 4)
+                .shadow(color: shadowColor, radius: shadowRadius, y: shadowY)
         } else {
             content.compatGlass(interactive: interactive, in: shape)
                 .clipShape(shape)
-                .shadow(color: shadow, radius: 12, y: 4)
+                .shadow(color: shadowColor, radius: shadowRadius, y: shadowY)
         }
         #endif
     }

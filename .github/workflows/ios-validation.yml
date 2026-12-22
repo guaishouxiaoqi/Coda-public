@@ -32,6 +32,14 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/NavigationTests.xcresult" \
             -only-testing:CodaIOSUITests/CodaIOSUITests/testPhoneBottomNavigationRoutesExploreSearchAndLibrary \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test
+      - name: Upload navigation test diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NavigationTests-${{ github.run_id }}
+          path: ${{ runner.temp }}/NavigationTests.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Package unsigned IPA
         run: |
           VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/Info.plist")

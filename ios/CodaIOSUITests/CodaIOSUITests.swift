@@ -28,7 +28,17 @@ final class CodaIOSUITests: XCTestCase {
         func waitForHittable(_ element: XCUIElement, _ message: String) {
             let expectation = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "isHittable == true"), object: element)
-            XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 12), .completed, message)
+            let result = XCTWaiter.wait(for: [expectation], timeout: 12)
+            guard result == .completed else {
+                print("[Navigation UI] id=\(element.identifier) exists=\(element.exists) hittable=\(element.isHittable) frame=\(element.frame) label=\(element.label) selected=\(element.isSelected)")
+                print(app.debugDescription)
+                let attachment = XCTAttachment(screenshot: app.screenshot())
+                attachment.name = "Navigation failure - \(element.identifier)"
+                attachment.lifetime = .keepAlways
+                self.add(attachment)
+                XCTFail(message)
+                return
+            }
         }
 
         let home = app.buttons["bottomTab.home"]

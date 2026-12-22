@@ -103,18 +103,18 @@ final class MusicAccountManager: ObservableObject {
 
     /// Product/version validation happens before accessing or writing credentials.
     static func decodeLoginTransfer(_ text: String) throws -> LoginTransfer {
-        guard text.utf8.count <= 5_000_000,
-              let transfer = try? JSONDecoder().decode(LoginTransfer.self, from: Data(text.utf8)),
+        // Clipboard providers may prepend a UTF-8 BOM to otherwise valid JSON.
+        // Strip only that marker; payload size and schema checks remain strict.
+        let json = text.hasPrefix("\u{feff}") ? String(text.dropFirst()) : text
+        guard json.utf8.count <= 5_000_000,
+              let transfer = try? JSONDecoder().decode(LoginTransfer.self, from: Data(json.utf8)),
               transfer.format == "coda-login", transfer.version == 1,
               !transfer.accounts.isEmpty, transfer.accounts.count <= 100 else { throw TransferError.invalid }
         return transfer
     }
 
-    /// Validate the entire payload before writing; importing never replaces the active session.
-    func importLoginData(_ text: String) throws -> Int {
-        guard !isSwitching else { throw MusicProviderError.unsupported }
-        RunLog.info(.account, "导入登录数据")
-        let transfer = try Self.decodeLoginTransfer(text)
+    /// Validate all accounts before writing anything to credential storage.
+    static func validateLoginTransfer(_ transfer: LoginTransfer) throws {
         var seen = Set<String>()
         for item in transfer.accounts {
             guard !item.userID.isEmpty, item.userID != "0",
@@ -122,6 +122,14 @@ final class MusicAccountManager: ObservableObject {
                   seen.insert(item.id).inserted else { throw TransferError.invalid }
             guard item.provider.platform.acceptsImported(item) else { throw TransferError.invalid }
         }
+    }
+
+    /// Validate the entire payload before writing; importing never replaces the active session.
+    func importLoginData(_ text: String) throws -> Int {
+        guard !isSwitching else { throw MusicProviderError.unsupported }
+        RunLog.info(.account, "导入登录数据")
+        let transfer = try Self.decodeLoginTransfer(text)
+        try Self.validateLoginTransfer(transfer)
         // Capture current credentials in the same write so a storage failure is atomic.
         let activeID = currentID
         let imported = transfer.accounts.filter { $0.id != activeID }

@@ -41,7 +41,37 @@ struct CodaIdentityTests {
         let text = String(decoding: try encoder.encode(old), as: UTF8.self)
         #expect(throws: (any Error).self) { try MusicAccountManager.decodeLoginTransfer(text) }
         let current = MusicAccountManager.LoginTransfer(format: "coda-login", version: 1, accounts: [account])
-        let accepted = try MusicAccountManager.decodeLoginTransfer(String(decoding: try encoder.encode(current), as: UTF8.self))
+        let exported = String(decoding: try encoder.encode(current), as: UTF8.self)
+        let accepted = try MusicAccountManager.decodeLoginTransfer(exported)
         #expect(accepted.accounts.first?.id == "netease:42")
+        #expect(try MusicAccountManager.decodeLoginTransfer("\u{feff}" + exported).accounts.first?.credentials["MUSIC_U"] == "synthetic")
+
+        let unsupportedVersion = MusicAccountManager.LoginTransfer(format: "coda-login", version: 2, accounts: [account])
+        #expect(throws: (any Error).self) {
+            try MusicAccountManager.decodeLoginTransfer(String(decoding: try encoder.encode(unsupportedVersion), as: UTF8.self))
+        }
+        #expect(throws: (any Error).self) { try MusicAccountManager.decodeLoginTransfer("not JSON") }
+    }
+
+    @MainActor @Test func unavailablePluginCanPreserveImportedCredentials() {
+        let provider = MusicProvider(rawValue: "kuwo")!
+        let unavailable = UnavailablePlatform(provider: provider)
+        let account = MusicAccount(id: "kuwo:42", provider: provider, userID: "42",
+                                   nickname: "Fixture", credentials: ["token": "synthetic"])
+        #expect(unavailable.acceptsImported(account))
+        #expect(!unavailable.acceptsImported(MusicAccount(id: "kuwo:42", provider: provider, userID: "42",
+                                                          nickname: "Fixture", credentials: [:])))
+        #expect(!unavailable.acceptsImported(MusicAccount(id: "kuwo:7", provider: provider, userID: "42",
+                                                          nickname: "Fixture", credentials: ["token": "synthetic"])))
+    }
+
+    @MainActor @Test func legacyTransferForUninstalledPluginPassesWholeValidation() throws {
+        let text = #"{"format":"coda-login","version":1,"accounts":[{"id":"test-uninstalled:42","provider":"test-uninstalled","userID":"42","nickname":"Fixture","credentials":{"token":"synthetic"}}]}"#
+        let transfer = try MusicAccountManager.decodeLoginTransfer(text)
+        try MusicAccountManager.validateLoginTransfer(transfer)
+        #expect(transfer.accounts.first?.credentials["token"] == "synthetic")
+        let duplicate = MusicAccountManager.LoginTransfer(format: "coda-login", version: 1,
+                                                           accounts: transfer.accounts + transfer.accounts)
+        #expect(throws: (any Error).self) { try MusicAccountManager.validateLoginTransfer(duplicate) }
     }
 }

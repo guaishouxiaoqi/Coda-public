@@ -109,7 +109,15 @@ final class UnavailablePlatform: MusicPlatform {
     func identify(credentials: [String: String], nickname: String, readsProfile: Bool) async throws -> PlatformProfile {
         throw MusicProviderError.unsupported
     }
-    func acceptsImported(_ account: MusicAccount) -> Bool { false }
+    func acceptsImported(_ account: MusicAccount) -> Bool {
+        // The plugin-specific credential schema is unavailable here. Accept only
+        // a structurally sound account; retaining its opaque credentials lets a
+        // later-installed plugin restore and validate it without data loss.
+        account.provider == descriptor.provider
+            && !account.userID.isEmpty && account.userID != "0"
+            && account.id == "\(account.provider.rawValue):\(account.userID)"
+            && !account.credentials.isEmpty
+    }
     func validity(of account: MusicAccount) async throws -> MusicAccountValidity { throw MusicProviderError.unsupported }
     func membership(of account: MusicAccount) async throws -> (MusicMembership, PlatformProfile?) {
         throw MusicProviderError.unsupported

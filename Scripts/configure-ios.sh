@@ -52,7 +52,7 @@ done
 generate_carplay_overlay() {
   mkdir -p "$GENERATED_DIR"
 
-  # --- Info.plist: base + UISupportsCarPlay + the CarPlay template scene ---
+  # --- Info.plist: base scene manifest + CarPlay template scene ---
   cp "$BASE_INFOPLIST" "$CARPLAY_INFOPLIST"
 
   # CarPlaySceneDelegate lives in the app target, so the delegate class name must be
@@ -60,9 +60,7 @@ generate_carplay_overlay() {
   # at build time.
   "$PLISTBUDDY" \
     -c "Add :UISupportsCarPlay bool true" \
-    -c "Add :UIApplicationSceneManifest dict" \
-    -c "Add :UIApplicationSceneManifest:UIApplicationSupportsMultipleScenes bool true" \
-    -c "Add :UIApplicationSceneManifest:UISceneConfigurations dict" \
+    -c "Set :UIApplicationSceneManifest:UIApplicationSupportsMultipleScenes true" \
     -c "Add :UIApplicationSceneManifest:UISceneConfigurations:CPTemplateApplicationSceneSessionRoleApplication array" \
     -c "Add :UIApplicationSceneManifest:UISceneConfigurations:CPTemplateApplicationSceneSessionRoleApplication:0 dict" \
     -c "Add :UIApplicationSceneManifest:UISceneConfigurations:CPTemplateApplicationSceneSessionRoleApplication:0:UISceneConfigurationName string CarPlay" \

@@ -19,7 +19,13 @@ final class CodaIOSUITests: XCTestCase {
     func testPhoneBottomNavigationRoutesExploreSearchAndLibrary() throws {
         let app = XCUIApplication()
         app.launchEnvironment["CODA_PLAYER_TRANSITION_DIAGNOSTICS"] = "1"
-        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        // Treat the simulator as an already-onboarded user so the first-launch disclaimer
+        // does not cover the bottom controls this test is meant to exercise.
+        app.launchArguments = [
+            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+            "-onboarding.completed", "YES",
+            "-disclaimer.acceptedVersion", "999",
+        ]
         let originalOrientation = XCUIDevice.shared.orientation
         defer { XCUIDevice.shared.orientation = originalOrientation }
         XCUIDevice.shared.orientation = .portrait

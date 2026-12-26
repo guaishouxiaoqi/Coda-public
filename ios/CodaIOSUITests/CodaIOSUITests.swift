@@ -1861,7 +1861,7 @@ final class CodaIOSUITests: XCTestCase {
         XCTAssertTrue(ring.waitForExistence(timeout: 15),
                       "The foreground app should draw the progress ring around the iPhone 17 Pro Dynamic Island.")
         XCTAssertEqual(ring.value as? String, "23%", "The ring must expose playback progress, not track details.")
-        XCTAssertLessThan(abs(ring.frame.midX - XCUIScreen.main.bounds.midX), 24,
+        XCTAssertLessThan(abs(ring.frame.midX - app.frame.midX), 24,
                           "The progress ring should be horizontally centered around the hardware cutout.")
         XCTAssertLessThan(ring.frame.minY, 100,
                           "The progress ring should sit at the top of the screen around the Dynamic Island.")

@@ -97,6 +97,7 @@ final class CodaIOSUITests: XCTestCase {
         }
         let app = XCUIApplication()
         app.launchEnvironment["CODA_PLAYER_TRANSITION_DIAGNOSTICS"] = "1"
+        app.launchEnvironment["CODA_UI_TEST_SCROLL_FIXTURE"] = "1"
         app.launchArguments = [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
             "-onboarding.completed", "YES",

@@ -34,6 +34,11 @@ let cltTestingLinkerSettings: [LinkerSetting] = cltHasTesting
     ])]
     : []
 
+let uiTestFixtureSwiftSettings: [SwiftSetting] =
+    ProcessInfo.processInfo.environment["CODA_UI_TESTING"] == "1"
+    ? [.define("CODA_UI_TESTING", .when(platforms: [.iOS]))]
+    : []
+
 let package = Package(
     name: "Coda",
     defaultLocalization: "zh-Hans",
@@ -63,7 +68,7 @@ let package = Package(
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v5),
-            ]
+            ] + uiTestFixtureSwiftSettings
         ),
         .executableTarget(
             name: "CodaLauncher",

@@ -48,8 +48,25 @@ final class ExploreCatalog: ObservableObject {
     @Published private var revision = 0
     private let gate = PanelRefreshGate()
 
+    private init() {
+        #if CODA_UI_TESTING
+        if Self.scrollUITestFixtureEnabled {
+            PlatformRegistry.register(ExploreScrollTestPlatform())
+        }
+        #endif
+    }
+
+    #if CODA_UI_TESTING
+    private static var scrollUITestFixtureEnabled: Bool {
+        ProcessInfo.processInfo.environment["CODA_UI_TEST_SCROLL_FIXTURE"] == "1"
+    }
+    #endif
+
     /// Guests browse the platform they chose.
     static var providers: [MusicProvider] {
+        #if CODA_UI_TESTING
+        if scrollUITestFixtureEnabled { return [ExploreScrollTestPlatform.provider] }
+        #endif
         let mode = AggregateMode.shared
         if !mode.browsingProviders.isEmpty { return mode.browsingProviders }
         return AccountStore.shared.hasAuthCookie ? [] : [AccountStore.shared.provider]

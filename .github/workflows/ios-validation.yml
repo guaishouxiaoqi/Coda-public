@@ -34,7 +34,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test
       - name: Measure Explore vertical scrolling hitches
         run: |
-          xcodebuild -workspace ios/CodaIOS.xcworkspace -scheme CodaIOS \
+          CODA_UI_TESTING=1 xcodebuild -workspace ios/CodaIOS.xcworkspace -scheme CodaIOS \
             -configuration Release \
             -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=latest' \
             -derivedDataPath "$RUNNER_TEMP/ios-dd" \

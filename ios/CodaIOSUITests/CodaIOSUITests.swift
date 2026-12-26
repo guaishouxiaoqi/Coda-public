@@ -52,6 +52,14 @@ final class CodaIOSUITests: XCTestCase {
             let startedAt = ProcessInfo.processInfo.systemUptime
             tab.tap()
             let tapReturnedAt = ProcessInfo.processInfo.systemUptime
+            let selectedExpectation = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "isSelected == true"), object: tab)
+            guard XCTWaiter.wait(for: [selectedExpectation], timeout: 5) == .completed else {
+                print("[Navigation UI] tap did not select tab id=\(tab.identifier) frame=\(tab.frame)")
+                print(app.debugDescription)
+                XCTFail("\(label): tapped tab must become selected")
+                return
+            }
             XCTAssertTrue(destination.waitForExistence(timeout: 10), "\(label): destination must exist")
             waitForHittable(destination, "\(label): destination must become hittable")
             let reachedAt = ProcessInfo.processInfo.systemUptime

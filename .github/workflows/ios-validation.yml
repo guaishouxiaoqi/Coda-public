@@ -114,7 +114,7 @@ jobs:
         if: ${{ always() && steps.release-build.outcome == 'success' }}
         run: |
           VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/Info.plist")
-          test "$VERSION" = "0.1.12"
+          test "$VERSION" = "0.1.13"
           mkdir -p "$RUNNER_TEMP/payload/Payload"
           cp -R "$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app" "$RUNNER_TEMP/payload/Payload/"
           (cd "$RUNNER_TEMP/payload" && zip -qry "$RUNNER_TEMP/Coda-iOS-unsigned.ipa" Payload)

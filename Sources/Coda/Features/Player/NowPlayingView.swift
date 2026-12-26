@@ -132,6 +132,7 @@ struct NowPlayingView: View {
     @State private var ripplePendingCover: RipplePendingCover?
     @State private var aiStemsPillOffset: CGSize = .zero
     @State private var aiStemsPillDragDelta: CGSize = .zero
+    @ObservedObject private var fullScreenStage = FoliaStageFullScreenController.shared
     @ObservedObject private var autoMixStatus = PlayerService.shared.autoMixStatus
 
     private var isDrivingModeActive: Bool {

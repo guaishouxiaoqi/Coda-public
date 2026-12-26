@@ -49,11 +49,6 @@ final class ExploreCatalog: ObservableObject {
     private let gate = PanelRefreshGate()
 
     private init() {
-        #if CODA_UI_TESTING
-        if Self.scrollUITestFixtureEnabled {
-            PlatformRegistry.register(ExploreScrollTestPlatform())
-        }
-        #endif
     }
 
     #if CODA_UI_TESTING
@@ -78,6 +73,15 @@ final class ExploreCatalog: ObservableObject {
 
     /// Without the answer a platform still takes part in 「推荐歌单」; the next visit asks again.
     func load() async {
+        #if CODA_UI_TESTING
+        if Self.scrollUITestFixtureEnabled,
+           !PlatformRegistry.isServed(ExploreScrollTestPlatform.provider) {
+            // Register from the view's async task rather than its initial body update:
+            // PlatformRegistry notifies AggregateMode, which publishes its provider order.
+            PlatformRegistry.register(ExploreScrollTestPlatform())
+            revision += 1
+        }
+        #endif
         for provider in Self.providers {
             guard let explore = provider.platform as? any PlatformExplore,
                   let ticket = gate.begin(key: provider.rawValue, lifetime: 3600) else { continue }

@@ -248,8 +248,8 @@ final class CodaIOSUITests: XCTestCase {
 
         let options = XCTMeasureOptions()
         options.iterationCount = 3
-        print("SCROLL_HITCH_MEASURE surface=\(surface) profile=\(profile) metric=XCTHitchMetric gesture=swipeUp+swipeDown recorded_iterations=3")
-        measure(metrics: [XCTHitchMetric(application: app)], options: options) {
+        print("SCROLL_HITCH_MEASURE surface=\(surface) profile=\(profile) metrics=XCTHitchMetric+XCTOSSignpostMetric.scrollingAndDecelerationMetric gesture=swipeUp+swipeDown recorded_iterations=3")
+        measure(metrics: [XCTHitchMetric(application: app), XCTOSSignpostMetric.scrollingAndDecelerationMetric], options: options) {
             print("SCROLL_STAGE surface=\(surface) profile=\(profile) metric-iteration-start")
             scrollPage.swipeUp()
             print("SCROLL_STAGE surface=\(surface) profile=\(profile) metric-swipe-up-completed")

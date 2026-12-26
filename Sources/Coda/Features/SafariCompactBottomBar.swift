@@ -213,9 +213,22 @@ final class SafariBarScrollController: ObservableObject {
         let s = SettingsManager.shared
         let sync: () -> Void = { [weak self] in
             guard let self else { return }
-            let enabled = s.enhancedFeaturesEnabled
+            #if CODA_UI_TESTING
+            let disabledForScrollComparison = ProcessInfo.processInfo.environment[
+                "CODA_UI_TEST_DISABLE_SCROLL_COLLAPSE"
+            ] == "1"
+            #else
+            let disabledForScrollComparison = false
+            #endif
+            let enabled = !disabledForScrollComparison
+                && s.enhancedFeaturesEnabled
                 && s.safariBarScrollCollapseEnabled
                 && (s.iosBottomBarStyle == .safariCompact || s.iosBottomBarStyle == .appleMusicCollapsible)
+            #if CODA_UI_TESTING
+            if ProcessInfo.processInfo.environment["CODA_UI_TEST_SCROLL_FIXTURE"] == "1" {
+                print("SCROLL_BAR_CONFIGURATION style=\(s.iosBottomBarStyle.rawValue) collapseTrackingEnabled=\(enabled)")
+            }
+            #endif
             self.isCollapseTrackingEnabled = enabled
             if !enabled && self.isCollapsed {
                 self.expand()

@@ -34,9 +34,9 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/NavigationTests.xcresult" \
             -only-testing:CodaIOSUITests/CodaIOSUITests/testPhoneBottomNavigationRoutesExploreSearchAndLibrary \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test
-      - name: Measure Explore vertical scrolling hitches
+      - name: Compare Explore vertical scrolling hitches across bottom-bar styles
         if: ${{ always() && steps.release-build.outcome == 'success' }}
-        timeout-minutes: 30
+        timeout-minutes: 45
         run: |
           CODA_UI_TESTING=1 xcodebuild -workspace ios/CodaIOS.xcworkspace -scheme CodaIOS \
             -configuration Release \
@@ -44,6 +44,8 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/ios-dd" \
             -resultBundlePath "$RUNNER_TEMP/ScrollPerformance.xcresult" \
             -only-testing:CodaIOSUITests/CodaIOSUITests/testPhoneExploreVerticalScrollHitches \
+            -only-testing:CodaIOSUITests/CodaIOSUITests/testPhoneExploreVerticalScrollHitchesStaticCustomBar \
+            -only-testing:CodaIOSUITests/CodaIOSUITests/testPhoneExploreVerticalScrollHitchesSystemBar \
             -parallel-testing-enabled NO ONLY_ACTIVE_ARCH=YES ARCHS=arm64 \
             SWIFT_ACTIVE_COMPILATION_CONDITIONS=CODA_UI_TESTING \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test

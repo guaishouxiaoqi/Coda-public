@@ -97,35 +97,69 @@ final class CodaIOSUITests: XCTestCase {
 
     @MainActor
     func testPhoneExploreVerticalScrollHitches() throws {
+        try measurePhoneExploreVerticalScrollHitches(
+            profile: "custom-collapsible",
+            bottomBarStyle: "appleMusicCollapsible",
+            disableScrollCollapse: false
+        )
+    }
+
+    @MainActor
+    func testPhoneExploreVerticalScrollHitchesStaticCustomBar() throws {
+        try measurePhoneExploreVerticalScrollHitches(
+            profile: "custom-static",
+            bottomBarStyle: "appleMusicCollapsible",
+            disableScrollCollapse: true
+        )
+    }
+
+    @MainActor
+    func testPhoneExploreVerticalScrollHitchesSystemBar() throws {
+        try measurePhoneExploreVerticalScrollHitches(
+            profile: "system",
+            bottomBarStyle: "native",
+            disableScrollCollapse: true
+        )
+    }
+
+    @MainActor
+    private func measurePhoneExploreVerticalScrollHitches(
+        profile: String,
+        bottomBarStyle: String,
+        disableScrollCollapse: Bool
+    ) throws {
         guard #available(iOS 26.0, *) else {
             throw XCTSkip("XCTHitchMetric requires an iOS 26 simulator.")
         }
         let app = XCUIApplication()
         app.launchEnvironment["CODA_PLAYER_TRANSITION_DIAGNOSTICS"] = "1"
         app.launchEnvironment["CODA_UI_TEST_SCROLL_FIXTURE"] = "1"
+        app.launchEnvironment["CODA_UI_TEST_DISABLE_SCROLL_COLLAPSE"] = disableScrollCollapse ? "1" : "0"
         app.launchArguments = [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
             "-onboarding.completed", "YES",
             "-disclaimer.acceptedVersion", "999",
+            "-settings.iosBottomBarStyle", bottomBarStyle,
         ]
         let originalOrientation = XCUIDevice.shared.orientation
         defer { XCUIDevice.shared.orientation = originalOrientation }
         XCUIDevice.shared.orientation = .portrait
         app.launch()
-        print("SCROLL_STAGE app-launched")
+        print("SCROLL_HITCH_PROFILE profile=\(profile) barStyle=\(bottomBarStyle) collapseDisabled=\(disableScrollCollapse)")
+        print("SCROLL_STAGE profile=\(profile) app-launched")
 
         let explore = app.buttons["bottomTab.explore"]
         XCTAssertTrue(explore.waitForExistence(timeout: 20))
         explore.tap()
         let scrollPage = app.descendants(matching: .any)["exploreTabRoot"].firstMatch
         XCTAssertTrue(scrollPage.waitForExistence(timeout: 10))
-        print("SCROLL_STAGE explore-page-ready")
+        print("SCROLL_STAGE profile=\(profile) explore-page-ready")
         let firstShelf = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "exploreShelf-"))
             .firstMatch
         XCTAssertTrue(firstShelf.waitForExistence(timeout: 45),
                       "Explore must expose a category shelf so the test measures real feed scrolling.")
-        print("SCROLL_STAGE first-shelf-ready frame=\(firstShelf.frame)")
+        print("SCROLL_STAGE profile=\(profile) first-shelf-ready frame=\(firstShelf.frame)")
 
         let initialShelfY = firstShelf.frame.minY
         let firstScrollStartedAt = ProcessInfo.processInfo.systemUptime
@@ -136,26 +170,26 @@ final class CodaIOSUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 5), .completed,
                        "The Explore feed must move vertically during the measured gesture.")
         let firstScrollMilliseconds = Int(((ProcessInfo.processInfo.systemUptime - firstScrollStartedAt) * 1_000).rounded())
-        print("VERTICAL_SCROLL_AUTOMATION_E2E surface=Explore phase=first-scroll elapsed_ms=\(firstScrollMilliseconds)")
+        print("VERTICAL_SCROLL_AUTOMATION_E2E surface=Explore profile=\(profile) phase=first-scroll elapsed_ms=\(firstScrollMilliseconds)")
         // The first swipe above proves the feed moves. XCTest's follow-up swipeDown
         // did not reliably restore the original accessibility frame on iOS 26, so
         // do not gate the frame-hitch measurements on an exact return-to-top frame.
-        print("SCROLL_STAGE first-swipe-verified; metric-collection-starting offsetY=\(firstShelf.frame.minY)")
+        print("SCROLL_STAGE profile=\(profile) first-swipe-verified; metric-collection-starting offsetY=\(firstShelf.frame.minY)")
 
         let options = XCTMeasureOptions()
         options.iterationCount = 3
-        print("SCROLL_HITCH_MEASURE surface=Explore gesture=swipeUp+swipeDown recorded_iterations=3")
+        print("SCROLL_HITCH_MEASURE surface=Explore profile=\(profile) gesture=swipeUp+swipeDown recorded_iterations=3")
         measure(metrics: [
             XCTHitchMetric(application: app),
             XCTOSSignpostMetric.scrollingAndDecelerationMetric,
         ], options: options) {
-            print("SCROLL_STAGE metric-iteration-start")
+            print("SCROLL_STAGE profile=\(profile) metric-iteration-start")
             scrollPage.swipeUp()
-            print("SCROLL_STAGE metric-swipe-up-completed")
+            print("SCROLL_STAGE profile=\(profile) metric-swipe-up-completed")
             scrollPage.swipeDown()
-            print("SCROLL_STAGE metric-swipe-down-completed")
+            print("SCROLL_STAGE profile=\(profile) metric-swipe-down-completed")
         }
-        print("SCROLL_STAGE metric-collection-completed")
+        print("SCROLL_STAGE profile=\(profile) metric-collection-completed")
     }
 
     @MainActor

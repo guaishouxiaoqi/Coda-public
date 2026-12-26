@@ -65,6 +65,38 @@ jobs:
           else
             echo "Scroll performance result bundle was not created."
           fi
+      - name: Require exported frame-hitch metrics
+        if: always()
+        run: |
+          python3 - "$RUNNER_TEMP/ScrollPerformanceMetrics.json" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          path = pathlib.Path(sys.argv[1])
+          if not path.is_file():
+              raise SystemExit("No xcresult metrics export; frame-hitch evidence is unavailable.")
+          data = json.loads(path.read_text())
+          found = []
+
+          def visit(value):
+              if isinstance(value, dict):
+                  identity = " ".join(str(value.get(key, "")) for key in ("identifier", "displayName", "name"))
+                  if any(term in identity.lower() for term in ("hitch", "frame")) and ("identifier" in value or "displayName" in value):
+                      found.append(identity.strip())
+                  for child in value.values():
+                      visit(child)
+              elif isinstance(value, list):
+                  for child in value:
+                      visit(child)
+
+          visit(data)
+          if not found:
+              raise SystemExit("No hitch/frame metric was exported. Scroll duration is not hitch evidence.")
+          print("Exported frame-hitch metric(s):")
+          for metric in sorted(set(found)):
+              print(f"- {metric}")
+          PY
       - name: Upload navigation and scroll test results
         if: always()
         uses: actions/upload-artifact@v4

@@ -47,6 +47,15 @@ final class CodaIOSUITests: XCTestCase {
             }
         }
 
+        func measureSwitch(_ label: String, tab: XCUIElement, destination: XCUIElement) {
+            let startedAt = ProcessInfo.processInfo.systemUptime
+            tab.tap()
+            XCTAssertTrue(destination.waitForExistence(timeout: 10), "\(label): destination must exist")
+            waitForHittable(destination, "\(label): destination must become hittable")
+            let elapsedMilliseconds = Int(((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000).rounded())
+            print("TAB_SWITCH_LATENCY label=\(label) elapsed_ms=\(elapsedMilliseconds)")
+        }
+
         let home = app.buttons["bottomTab.home"]
         let explore = app.buttons["bottomTab.explore"]
         let search = app.buttons["bottomTab.search"]
@@ -57,30 +66,28 @@ final class CodaIOSUITests: XCTestCase {
         waitForHittable(library, "The independent library circle must be tappable.")
         XCTAssertTrue(home.isSelected)
 
-        explore.tap()
         let exploreRoot = app.descendants(matching: .any)["exploreTabRoot"].firstMatch
-        XCTAssertTrue(exploreRoot.waitForExistence(timeout: 10))
-        waitForHittable(exploreRoot, "Explore must show its dedicated root page.")
+        measureSwitch("home-to-explore-first", tab: explore, destination: exploreRoot)
         XCTAssertTrue(explore.isSelected)
 
-        search.tap()
         let searchField = app.textFields["搜索歌曲、歌手、专辑、歌单"].firstMatch
-        XCTAssertTrue(searchField.waitForExistence(timeout: 10))
-        waitForHittable(searchField, "Search must open the search input page.")
+        measureSwitch("explore-to-search-first", tab: search, destination: searchField)
         XCTAssertTrue(search.isSelected)
 
-        library.tap()
         let libraryRoot = app.descendants(matching: .any)["libraryTabRoot"].firstMatch
-        XCTAssertTrue(libraryRoot.waitForExistence(timeout: 10))
-        waitForHittable(libraryRoot, "The circular button must open the existing music library root.")
+        measureSwitch("search-to-library-first", tab: library, destination: libraryRoot)
         XCTAssertTrue(library.isSelected)
         XCTAssertFalse(home.isSelected)
         XCTAssertFalse(explore.isSelected)
         XCTAssertFalse(search.isSelected)
 
-        explore.tap()
-        waitForHittable(exploreRoot, "Navigation must return from Library to Explore.")
+        measureSwitch("library-to-explore-return", tab: explore, destination: exploreRoot)
         XCTAssertTrue(explore.isSelected)
+
+        for cycle in 1...3 {
+            measureSwitch("explore-to-search-warm-\(cycle)", tab: search, destination: searchField)
+            measureSwitch("search-to-explore-warm-\(cycle)", tab: explore, destination: exploreRoot)
+        }
     }
 
     @MainActor

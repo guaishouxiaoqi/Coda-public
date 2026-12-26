@@ -34,7 +34,7 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/NavigationTests.xcresult" \
             -only-testing:CodaIOSUITests/CodaIOSUITests/testPhoneBottomNavigationRoutesExploreSearchAndLibrary \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test
-      - name: Compare Explore vertical scrolling hitches across bottom-bar styles
+      - name: Compare Home and Explore vertical scrolling across bottom-bar styles
         if: ${{ always() && steps.release-build.outcome == 'success' }}
         timeout-minutes: 45
         run: |
@@ -46,27 +46,35 @@ jobs:
             -only-testing:CodaIOSUITests/CodaIOSUITests/testPhoneExploreVerticalScrollHitches \
             -only-testing:CodaIOSUITests/CodaIOSUITests/testPhoneExploreVerticalScrollHitchesStaticCustomBar \
             -only-testing:CodaIOSUITests/CodaIOSUITests/testPhoneExploreVerticalScrollHitchesSystemBar \
+            -only-testing:CodaIOSUITests/CodaIOSUITests/testPhoneHomeVerticalScrollHitches \
+            -only-testing:CodaIOSUITests/CodaIOSUITests/testPhoneHomeVerticalScrollHitchesStaticCustomBar \
+            -only-testing:CodaIOSUITests/CodaIOSUITests/testPhoneHomeVerticalScrollHitchesSystemBar \
             -parallel-testing-enabled NO ONLY_ACTIVE_ARCH=YES ARCHS=arm64 \
             SWIFT_ACTIVE_COMPILATION_CONDITIONS=CODA_UI_TESTING \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test
-      - name: Export Explore scrolling metrics
+      - name: Export Home and Explore scrolling results
         if: always()
         run: |
           if [ -d "$RUNNER_TEMP/ScrollPerformance.xcresult" ]; then
             xcrun xcresulttool get test-results metrics \
               --path "$RUNNER_TEMP/ScrollPerformance.xcresult" --compact \
               | tee "$RUNNER_TEMP/ScrollPerformanceMetrics.json"
+            xcrun xcresulttool get test-results tests \
+              --path "$RUNNER_TEMP/ScrollPerformance.xcresult" --compact \
+              | tee "$RUNNER_TEMP/ScrollPerformanceTests.json"
           else
             echo "Scroll performance result bundle was not created."
           fi
-      - name: Upload navigation test diagnostics on failure
-        if: failure()
+      - name: Upload navigation and scroll test results
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NavigationTests-${{ github.run_id }}
+          name: Navigation-and-Scroll-Results-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/NavigationTests.xcresult
             ${{ runner.temp }}/ScrollPerformance.xcresult
+            ${{ runner.temp }}/ScrollPerformanceMetrics.json
+            ${{ runner.temp }}/ScrollPerformanceTests.json
           if-no-files-found: ignore
           retention-days: 7
       - name: Package unsigned IPA

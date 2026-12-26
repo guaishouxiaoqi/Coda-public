@@ -123,7 +123,38 @@ final class CodaIOSUITests: XCTestCase {
     }
 
     @MainActor
+    func testPhoneHomeVerticalScrollHitches() throws {
+        try measurePhoneExploreVerticalScrollHitches(
+            surface: "Home",
+            profile: "custom-collapsible",
+            bottomBarStyle: "appleMusicCollapsible",
+            disableScrollCollapse: false
+        )
+    }
+
+    @MainActor
+    func testPhoneHomeVerticalScrollHitchesStaticCustomBar() throws {
+        try measurePhoneExploreVerticalScrollHitches(
+            surface: "Home",
+            profile: "custom-static",
+            bottomBarStyle: "appleMusicCollapsible",
+            disableScrollCollapse: true
+        )
+    }
+
+    @MainActor
+    func testPhoneHomeVerticalScrollHitchesSystemBar() throws {
+        try measurePhoneExploreVerticalScrollHitches(
+            surface: "Home",
+            profile: "system",
+            bottomBarStyle: "native",
+            disableScrollCollapse: true
+        )
+    }
+
+    @MainActor
     private func measurePhoneExploreVerticalScrollHitches(
+        surface: String = "Explore",
         profile: String,
         bottomBarStyle: String,
         disableScrollCollapse: Bool
@@ -133,33 +164,64 @@ final class CodaIOSUITests: XCTestCase {
         }
         let app = XCUIApplication()
         app.launchEnvironment["CODA_PLAYER_TRANSITION_DIAGNOSTICS"] = "1"
-        app.launchEnvironment["CODA_UI_TEST_SCROLL_FIXTURE"] = "1"
+        if surface == "Home" {
+            app.launchEnvironment["CODA_UI_TEST_HOME_SCROLL_FIXTURE"] = "1"
+        } else {
+            app.launchEnvironment["CODA_UI_TEST_SCROLL_FIXTURE"] = "1"
+        }
         app.launchEnvironment["CODA_UI_TEST_DISABLE_SCROLL_COLLAPSE"] = disableScrollCollapse ? "1" : "0"
+        app.launchEnvironment["CODA_UI_TEST_NATIVE_TABVIEW"] = bottomBarStyle == "native" ? "1" : "0"
         app.launchArguments = [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
             "-onboarding.completed", "YES",
             "-disclaimer.acceptedVersion", "999",
+            "-settings.enhancedFeaturesEnabled", "YES",
+            "-settings.safariBarScrollCollapseEnabled", disableScrollCollapse ? "NO" : "YES",
+            "-settings.hideHomePlaylistsAndRadios", "NO",
             "-settings.iosBottomBarStyle", bottomBarStyle,
         ]
         let originalOrientation = XCUIDevice.shared.orientation
         defer { XCUIDevice.shared.orientation = originalOrientation }
         XCUIDevice.shared.orientation = .portrait
         app.launch()
-        print("SCROLL_HITCH_PROFILE profile=\(profile) barStyle=\(bottomBarStyle) collapseDisabled=\(disableScrollCollapse)")
-        print("SCROLL_STAGE profile=\(profile) app-launched")
+        let implementation = bottomBarStyle == "native" ? "iOS26TabView" : "AppleMusicCollapsibleTabBar"
+        let collapseState = disableScrollCollapse ? "static" : "scroll-collapse-enabled"
+        print("SCROLL_HITCH_PROFILE surface=\(surface) profile=\(profile) style=\(bottomBarStyle) implementation=\(implementation) collapse=\(collapseState)")
+        print("SCROLL_STAGE surface=\(surface) profile=\(profile) app-launched")
 
-        let explore = app.buttons["bottomTab.explore"]
+        let explore = bottomBarStyle == "native"
+            ? app.tabBars.buttons["探索"].firstMatch
+            : app.buttons["bottomTab.explore"]
         XCTAssertTrue(explore.waitForExistence(timeout: 20))
-        explore.tap()
-        let scrollPage = app.descendants(matching: .any)["exploreTabRoot"].firstMatch
-        XCTAssertTrue(scrollPage.waitForExistence(timeout: 10))
-        print("SCROLL_STAGE profile=\(profile) explore-page-ready")
-        let firstShelf = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "exploreShelf-"))
-            .firstMatch
-        XCTAssertTrue(firstShelf.waitForExistence(timeout: 45),
-                      "Explore must expose a category shelf so the test measures real feed scrolling.")
-        print("SCROLL_STAGE profile=\(profile) first-shelf-ready frame=\(firstShelf.frame)")
+        if bottomBarStyle == "native" {
+            XCTAssertFalse(app.buttons["bottomTab.explore"].exists,
+                           "System profile must not render the custom navigation control.")
+        } else {
+            XCTAssertTrue(app.buttons["bottomTab.explore"].exists,
+                          "Custom profile must render the custom navigation control.")
+        }
+
+        let scrollPage: XCUIElement
+        let firstShelf: XCUIElement
+        if surface == "Home" {
+            scrollPage = app.descendants(matching: .any)["homeScrollTestRoot"].firstMatch
+            XCTAssertTrue(scrollPage.waitForExistence(timeout: 20), "The fixed Home fixture must be visible.")
+            firstShelf = app.staticTexts["首页性能区块 1"].firstMatch
+            XCTAssertTrue(firstShelf.waitForExistence(timeout: 45),
+                          "Home must expose a fixed playlist shelf before measuring scrolling.")
+            print("SCROLL_FIXTURE surface=Home shelves=8 playlistsPerShelf=18 coverImages=none contentSource=fixedTestProvider")
+        } else {
+            explore.tap()
+            scrollPage = app.descendants(matching: .any)["exploreTabRoot"].firstMatch
+            XCTAssertTrue(scrollPage.waitForExistence(timeout: 10))
+            firstShelf = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "exploreShelf-"))
+                .firstMatch
+            XCTAssertTrue(firstShelf.waitForExistence(timeout: 45),
+                          "Explore must expose a category shelf so the test measures real feed scrolling.")
+        }
+        print("SCROLL_STAGE surface=\(surface) profile=\(profile) page-ready")
+        print("SCROLL_STAGE surface=\(surface) profile=\(profile) first-shelf-ready frame=\(firstShelf.frame)")
 
         let initialShelfY = firstShelf.frame.minY
         let firstScrollStartedAt = ProcessInfo.processInfo.systemUptime
@@ -168,28 +230,28 @@ final class CodaIOSUITests: XCTestCase {
             firstShelf.frame.minY < initialShelfY - 20
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 5), .completed,
-                       "The Explore feed must move vertically during the measured gesture.")
+                       "The \(surface) feed must move vertically during the measured gesture.")
         let firstScrollMilliseconds = Int(((ProcessInfo.processInfo.systemUptime - firstScrollStartedAt) * 1_000).rounded())
-        print("VERTICAL_SCROLL_AUTOMATION_E2E surface=Explore profile=\(profile) phase=first-scroll elapsed_ms=\(firstScrollMilliseconds)")
+        print("VERTICAL_SCROLL_AUTOMATION_E2E surface=\(surface) profile=\(profile) phase=first-scroll elapsed_ms=\(firstScrollMilliseconds)")
         // The first swipe above proves the feed moves. XCTest's follow-up swipeDown
         // did not reliably restore the original accessibility frame on iOS 26, so
         // do not gate the frame-hitch measurements on an exact return-to-top frame.
-        print("SCROLL_STAGE profile=\(profile) first-swipe-verified; metric-collection-starting offsetY=\(firstShelf.frame.minY)")
+        print("SCROLL_STAGE surface=\(surface) profile=\(profile) first-swipe-verified; metric-collection-starting offsetY=\(firstShelf.frame.minY)")
 
         let options = XCTMeasureOptions()
         options.iterationCount = 3
-        print("SCROLL_HITCH_MEASURE surface=Explore profile=\(profile) gesture=swipeUp+swipeDown recorded_iterations=3")
+        print("SCROLL_HITCH_MEASURE surface=\(surface) profile=\(profile) gesture=swipeUp+swipeDown recorded_iterations=3")
         measure(metrics: [
             XCTHitchMetric(application: app),
             XCTOSSignpostMetric.scrollingAndDecelerationMetric,
         ], options: options) {
-            print("SCROLL_STAGE profile=\(profile) metric-iteration-start")
+            print("SCROLL_STAGE surface=\(surface) profile=\(profile) metric-iteration-start")
             scrollPage.swipeUp()
-            print("SCROLL_STAGE profile=\(profile) metric-swipe-up-completed")
+            print("SCROLL_STAGE surface=\(surface) profile=\(profile) metric-swipe-up-completed")
             scrollPage.swipeDown()
-            print("SCROLL_STAGE profile=\(profile) metric-swipe-down-completed")
+            print("SCROLL_STAGE surface=\(surface) profile=\(profile) metric-swipe-down-completed")
         }
-        print("SCROLL_STAGE profile=\(profile) metric-collection-completed")
+        print("SCROLL_STAGE surface=\(surface) profile=\(profile) metric-collection-completed")
     }
 
     @MainActor

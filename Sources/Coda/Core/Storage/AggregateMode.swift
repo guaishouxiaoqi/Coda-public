@@ -38,6 +38,11 @@ final class AggregateMode: ObservableObject {
     private init() {
         disabledProviders = Set((defaults.stringArray(forKey: Self.disabledKey) ?? []).compactMap(MusicProvider.init(rawValue:)))
         guestProviders = Set((defaults.stringArray(forKey: Self.guestKey) ?? []).compactMap(MusicProvider.init(rawValue:)))
+#if CODA_UI_TESTING
+        if ProcessInfo.processInfo.environment["CODA_UI_TEST_HOME_SCROLL_FIXTURE"] == "1" {
+            PlatformRegistry.register(HomeScrollTestPlatform())
+        }
+#endif
         order = Self.normalized(defaults.stringArray(forKey: Self.orderKey) ?? [])
         registryObserver = NotificationCenter.default.addObserver(forName: PlatformRegistry.didChange, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
@@ -110,6 +115,11 @@ final class AggregateMode: ObservableObject {
     /// Enabled platforms whose recommendations and charts are aggregated:
     /// the signed-in ones plus those switched on as a guest.
     var browsingProviders: [MusicProvider] {
+#if CODA_UI_TESTING
+        if ProcessInfo.processInfo.environment["CODA_UI_TEST_HOME_SCROLL_FIXTURE"] == "1" {
+            return [HomeScrollTestPlatform.provider]
+        }
+#endif
         order.filter { isEnabled($0) && (userID(of: $0) != nil || guestProviders.contains($0)) }
     }
 

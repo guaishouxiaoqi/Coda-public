@@ -159,6 +159,9 @@ struct AggregateHomeView: View {
             .padding(.bottom, phoneLayout.contentInset - 8)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+#if CODA_UI_TESTING
+        .accessibilityIdentifier("homeScrollTestRoot")
+#endif
         .environment(\.denseTrackRows, true)
         .environment(\.isRecommendationSurface, true)
         .background(Theme.LikedMusic.background(colorScheme))

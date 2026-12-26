@@ -1194,11 +1194,28 @@ public struct IOSMainWindow: View {
 
     @ViewBuilder
     private var tabInterface: some View {
+#if CODA_UI_TESTING && compiler(>=6.2)
+        if #available(iOS 26.0, *),
+           ProcessInfo.processInfo.environment["CODA_UI_TEST_NATIVE_TABVIEW"] == "1" {
+            iOS26TabInterface
+                .modifier(MiniPlayerAccessoryModifier(
+                    transitionNamespace: nowPlayingTransition,
+                    isEnabled: !isPhoneLandscape && !usesCustomBottomBar
+                ))
+        } else {
+            customTabInterface
+                .modifier(MiniPlayerAccessoryModifier(
+                    transitionNamespace: nowPlayingTransition,
+                    isEnabled: !isPhoneLandscape && !usesCustomBottomBar
+                ))
+        }
+#else
         customTabInterface
         .modifier(MiniPlayerAccessoryModifier(
             transitionNamespace: nowPlayingTransition,
             isEnabled: !isPhoneLandscape && !usesCustomBottomBar
         ))
+#endif
     }
 
     #if compiler(>=6.2)

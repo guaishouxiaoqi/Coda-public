@@ -36,6 +36,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test
       - name: Measure Explore vertical scrolling hitches
         if: ${{ always() && steps.release-build.outcome == 'success' }}
+        timeout-minutes: 18
         run: |
           CODA_UI_TESTING=1 xcodebuild -workspace ios/CodaIOS.xcworkspace -scheme CodaIOS \
             -configuration Release \

@@ -112,17 +112,20 @@ final class CodaIOSUITests: XCTestCase {
         defer { XCUIDevice.shared.orientation = originalOrientation }
         XCUIDevice.shared.orientation = .portrait
         app.launch()
+        print("SCROLL_STAGE app-launched")
 
         let explore = app.buttons["bottomTab.explore"]
         XCTAssertTrue(explore.waitForExistence(timeout: 20))
         explore.tap()
         let scrollPage = app.descendants(matching: .any)["exploreTabRoot"].firstMatch
         XCTAssertTrue(scrollPage.waitForExistence(timeout: 10))
+        print("SCROLL_STAGE explore-page-ready")
         let firstShelf = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "exploreShelf-"))
             .firstMatch
         XCTAssertTrue(firstShelf.waitForExistence(timeout: 45),
                       "Explore must expose a category shelf so the test measures real feed scrolling.")
+        print("SCROLL_STAGE first-shelf-ready frame=\(firstShelf.frame)")
 
         let initialShelfY = firstShelf.frame.minY
         let firstScrollStartedAt = ProcessInfo.processInfo.systemUptime
@@ -141,6 +144,7 @@ final class CodaIOSUITests: XCTestCase {
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [returnedToTop], timeout: 5), .completed,
                        "Reset the Explore feed before repeated scroll measurements.")
+        print("SCROLL_STAGE first-swipe-verified; metric-collection-starting")
 
         let options = XCTMeasureOptions()
         options.iterationCount = 3
@@ -149,9 +153,13 @@ final class CodaIOSUITests: XCTestCase {
             XCTHitchMetric(application: app),
             XCTOSSignpostMetric.scrollingAndDecelerationMetric,
         ], options: options) {
+            print("SCROLL_STAGE metric-iteration-start")
             scrollPage.swipeUp()
+            print("SCROLL_STAGE metric-swipe-up-completed")
             scrollPage.swipeDown()
+            print("SCROLL_STAGE metric-swipe-down-completed")
         }
+        print("SCROLL_STAGE metric-collection-completed")
     }
 
     @MainActor

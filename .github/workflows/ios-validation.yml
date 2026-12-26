@@ -44,6 +44,10 @@ jobs:
         run: |
           VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/Info.plist")
           test "$VERSION" = "0.1.13"
+          EXTENSION="$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/PlugIns/CodaLiveActivity.appex"
+          test -d "$EXTENSION"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXTENSION/Info.plist")" = "com.apple.widgetkit-extension"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$EXTENSION/Info.plist")" = "$VERSION"
           mkdir -p "$RUNNER_TEMP/payload/Payload"
           cp -R "$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app" "$RUNNER_TEMP/payload/Payload/"
           (cd "$RUNNER_TEMP/payload" && zip -qry "$RUNNER_TEMP/Coda-iOS-unsigned.ipa" Payload)

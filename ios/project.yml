@@ -61,7 +61,7 @@ targets:
       base:
         APPLICATION_EXTENSION_API_ONLY: YES
         CODE_SIGN_ENTITLEMENTS: ""
-        GENERATE_INFOPLIST_FILE: YES
+        GENERATE_INFOPLIST_FILE: NO
         SKIP_INSTALL: YES
   CodaIOSCoreTests:
     type: bundle.unit-test

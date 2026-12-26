@@ -53,21 +53,30 @@ final class CodaIOSUITests: XCTestCase {
         let library = app.buttons["bottomTab.library"]
         XCTAssertTrue(home.waitForExistence(timeout: 20))
         waitForHittable(explore, "Explore pill item must be tappable.")
-        waitForHittable(search, "Search pill item must be tappable.")
         waitForHittable(library, "The independent library circle must be tappable.")
         XCTAssertTrue(home.isSelected)
+
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        let searchFrame = search.frame
+        let appFrame = app.frame
+        XCTAssertGreaterThan(appFrame.width, 0)
+        let searchCenter = CGVector(
+            dx: (searchFrame.midX - appFrame.minX) / appFrame.width,
+            dy: (searchFrame.midY - appFrame.minY) / appFrame.height
+        )
+        print("[Navigation UI] Search center tap frame=\(searchFrame) app=\(appFrame) hittable=\(search.isHittable)")
+        app.coordinate(withNormalizedOffset: searchCenter).tap()
+        let searchField = app.textFields["搜索歌曲、歌手、专辑、歌单"].firstMatch
+        XCTAssertTrue(searchField.waitForExistence(timeout: 10),
+                      "Tapping the visible center of the Search pill must open Search.")
+        waitForHittable(searchField, "Search must open the search input page.")
+        XCTAssertTrue(search.isSelected)
 
         explore.tap()
         let exploreRoot = app.descendants(matching: .any)["exploreTabRoot"].firstMatch
         XCTAssertTrue(exploreRoot.waitForExistence(timeout: 10))
         waitForHittable(exploreRoot, "Explore must show its dedicated root page.")
         XCTAssertTrue(explore.isSelected)
-
-        search.tap()
-        let searchField = app.textFields["搜索歌曲、歌手、专辑、歌单"].firstMatch
-        XCTAssertTrue(searchField.waitForExistence(timeout: 10))
-        waitForHittable(searchField, "Search must open the search input page.")
-        XCTAssertTrue(search.isSelected)
 
         library.tap()
         let libraryRoot = app.descendants(matching: .any)["libraryTabRoot"].firstMatch

@@ -778,6 +778,11 @@ private struct LyricsAndStageSettingsPage: View {
                     detail: "离线内置开源 Folia 视觉引擎，全屏无黑框融合播放；关闭后彻底释放 WebGL 上下文，零后台耗电与发热",
                     isOn: $settings.foliaKineticLyricsEnabled
                 )
+                settingsToggleRow(
+                    "灵动岛进度圈",
+                    detail: "在全屏沉浸或横屏舞台 / MV 播放时显示进度；具体位置与样式由 iOS 分配",
+                    isOn: $settings.dynamicIslandProgressRingEnabled
+                )
                 if settings.foliaKineticLyricsEnabled {
                     Picker("默认动态歌词舞台", selection: $settings.foliaStageModeRaw) {
                         ForEach(FoliaStageMode.allCases) { mode in

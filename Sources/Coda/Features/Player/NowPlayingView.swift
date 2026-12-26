@@ -140,6 +140,39 @@ struct NowPlayingView: View {
         return manualDrivingMode || bluetooth.shouldAutoTriggerDrivingMode(dismissedSessionKey: dismissedDrivingSessionKey)
     }
 
+    #if os(iOS)
+    private func shouldShowPlaybackLiveActivity(size: CGSize) -> Bool {
+        guard settings.dynamicIslandProgressRingEnabled,
+              player.currentTrack != nil,
+              player.showNowPlaying,
+              !isDrivingModeActive else { return false }
+
+        let foliaStageEnabled = settings.enhancedFeaturesEnabled && settings.foliaKineticLyricsEnabled
+        let isLandscape = !usesPortraitLayout(size: size)
+        let immersiveFolia = foliaStageEnabled && fullScreenStage.isImmersive
+        let landscapeStage = isLandscape && foliaStageEnabled
+        let landscapeMV = isLandscape && isInlineMVEnabled
+        let immersiveFullScreenMV = fullScreenMVTrack != nil && fullScreenMVStartImmersive
+        return immersiveFolia || landscapeStage || landscapeMV || immersiveFullScreenMV
+    }
+
+    private func playbackLiveActivityTaskKey(size: CGSize) -> String {
+        let trackID = player.currentTrack.map { String(describing: $0.id) } ?? "none"
+        return "\(shouldShowPlaybackLiveActivity(size: size))|\(trackID)|\(player.isPlaying)"
+    }
+
+    private func syncPlaybackLiveActivity(size: CGSize) async {
+        guard #available(iOS 16.1, *) else { return }
+        await CodaPlaybackLiveActivityManager.shared.sync(
+            eligible: shouldShowPlaybackLiveActivity(size: size),
+            trackID: player.currentTrack.map { String(describing: $0.id) },
+            progress: player.progress,
+            duration: player.duration,
+            isPlaying: player.isPlaying
+        )
+    }
+    #endif
+
     private func exitDrivingModeForCurrentSession() {
         withAnimation(.easeInOut(duration: 0.25)) {
             manualDrivingMode = false
@@ -254,6 +287,21 @@ struct NowPlayingView: View {
                     portraitControlsActivityGeneration &+= 1
                 } else {
                     restartPortraitControlsIdleTimer()
+                }
+            }
+            .task(id: playbackLiveActivityTaskKey(size: geo.size)) {
+                guard #available(iOS 16.1, *) else { return }
+                while !Task.isCancelled {
+                    await syncPlaybackLiveActivity(size: geo.size)
+                    guard shouldShowPlaybackLiveActivity(size: geo.size) else { return }
+                    try? await Task.sleep(for: .seconds(2))
+                }
+            }
+            .onDisappear {
+                Task { @MainActor in
+                    if #available(iOS 16.1, *) {
+                        await CodaPlaybackLiveActivityManager.shared.end()
+                    }
                 }
             }
             #endif

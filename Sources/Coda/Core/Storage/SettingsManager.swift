@@ -560,6 +560,7 @@ final class SettingsManager: ObservableObject {
         static let lockScreenCoverLyricsMigratedV2 = "settings.lockScreenCoverLyricsMigratedV2"
         static let safariCompactBottomBar = "settings.safariCompactBottomBar"
         static let dynamicIslandPullDownEnabled = "settings.dynamicIslandPullDownEnabled"
+        static let dynamicIslandProgressRingEnabled = "settings.dynamicIslandProgressRingEnabled"
         static let listeningStatsEnabled = "settings.listeningStatsEnabled"
         static let compactFeaturedCards = "settings.compactFeaturedCards"
         static let featuredCardOrder = "settings.featuredCardOrder"
@@ -1546,6 +1547,22 @@ final class SettingsManager: ObservableObject {
         didSet { UserDefaults.standard.set(dynamicIslandPullDownEnabled, forKey: Keys.dynamicIslandPullDownEnabled) }
     }
 
+    @Published var dynamicIslandProgressRingEnabled: Bool {
+        didSet {
+            RunLog.setting("灵动岛进度圈", oldValue, dynamicIslandProgressRingEnabled)
+            UserDefaults.standard.set(dynamicIslandProgressRingEnabled, forKey: Keys.dynamicIslandProgressRingEnabled)
+            #if os(iOS)
+            if !dynamicIslandProgressRingEnabled {
+                Task { @MainActor in
+                    if #available(iOS 16.1, *) {
+                        await CodaPlaybackLiveActivityManager.shared.end()
+                    }
+                }
+            }
+            #endif
+        }
+    }
+
     @Published var listeningStatsEnabled: Bool {
         didSet {
             RunLog.setting("听歌时长统计", oldValue, listeningStatsEnabled)
@@ -2096,6 +2113,7 @@ final class SettingsManager: ObservableObject {
         #else
         dynamicIslandPullDownEnabled = defaults.object(forKey: Keys.dynamicIslandPullDownEnabled) as? Bool ?? false
         #endif
+        dynamicIslandProgressRingEnabled = defaults.object(forKey: Keys.dynamicIslandProgressRingEnabled) as? Bool ?? false
         listeningStatsEnabled = defaults.object(forKey: Keys.listeningStatsEnabled) as? Bool ?? true
         compactFeaturedCards = defaults.object(forKey: Keys.compactFeaturedCards) as? Bool ?? false
         featuredCardOrder = defaults.stringArray(forKey: Keys.featuredCardOrder) ?? []

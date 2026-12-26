@@ -31,37 +31,26 @@ final class CodaIOSUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         app.launch()
 
-        func waitForHittable(_ element: XCUIElement, _ message: String) {
-            let expectation = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "isHittable == true"), object: element)
-            let result = XCTWaiter.wait(for: [expectation], timeout: 20)
-            guard result == .completed else {
-                print("[Navigation UI] id=\(element.identifier) exists=\(element.exists) hittable=\(element.isHittable) frame=\(element.frame) label=\(element.label) selected=\(element.isSelected)")
-                print(app.debugDescription)
-                let attachment = XCTAttachment(screenshot: app.screenshot())
-                attachment.name = "Navigation failure - \(element.identifier)"
-                attachment.lifetime = .keepAlways
-                self.add(attachment)
-                XCTFail(message)
-                return
-            }
-        }
-
-        func measureSwitch(_ label: String, tab: XCUIElement, destination: XCUIElement) {
+        func measureSwitch(_ label: String, tabIdentifier: String, destinationIdentifier: String) {
+            // Re-query after every route transition. XCTest can retain a stale
+            // hittability snapshot for a previously queried destination field.
+            let tab = app.buttons[tabIdentifier].firstMatch
+            XCTAssertTrue(tab.waitForExistence(timeout: 20), "\(label): tab must exist")
             XCTAssertTrue(tab.isHittable, "\(label): tab must be hittable before tap")
             let startedAt = ProcessInfo.processInfo.systemUptime
             tab.tap()
             let tapReturnedAt = ProcessInfo.processInfo.systemUptime
             let selectedExpectation = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "isSelected == true"), object: tab)
+                predicate: NSPredicate { _, _ in app.buttons[tabIdentifier].firstMatch.isSelected }, object: nil)
             guard XCTWaiter.wait(for: [selectedExpectation], timeout: 5) == .completed else {
                 print("[Navigation UI] tap did not select tab id=\(tab.identifier) frame=\(tab.frame)")
                 print(app.debugDescription)
                 XCTFail("\(label): tapped tab must become selected")
                 return
             }
-            XCTAssertTrue(destination.waitForExistence(timeout: 10), "\(label): destination must exist")
-            waitForHittable(destination, "\(label): destination must become hittable")
+            let destination = app.descendants(matching: .any)[destinationIdentifier].firstMatch
+            XCTAssertTrue(destination.waitForExistence(timeout: 10),
+                          "\(label): stable destination marker \(destinationIdentifier) must exist")
             let reachedAt = ProcessInfo.processInfo.systemUptime
             let elapsedMilliseconds = Int(((reachedAt - startedAt) * 1_000).rounded())
             let tapMilliseconds = Int(((tapReturnedAt - startedAt) * 1_000).rounded())
@@ -74,33 +63,47 @@ final class CodaIOSUITests: XCTestCase {
         let search = app.buttons["bottomTab.search"]
         let library = app.buttons["bottomTab.library"]
         XCTAssertTrue(home.waitForExistence(timeout: 20))
-        waitForHittable(explore, "Explore pill item must be tappable.")
-        waitForHittable(search, "Search pill item must be tappable.")
-        waitForHittable(library, "The independent library circle must be tappable.")
+        XCTAssertTrue(explore.isHittable, "Explore pill item must be tappable.")
+        XCTAssertTrue(search.isHittable, "Search pill item must be tappable.")
+        XCTAssertTrue(library.isHittable, "The independent library circle must be tappable.")
         XCTAssertTrue(home.isSelected)
 
-        let exploreRoot = app.descendants(matching: .any)["exploreTabRoot"].firstMatch
-        measureSwitch("home-to-explore-first", tab: explore, destination: exploreRoot)
-        XCTAssertTrue(explore.isSelected)
+        measureSwitch("home-to-explore-first", tabIdentifier: "bottomTab.explore",
+                      destinationIdentifier: "exploreTabRoot")
+        XCTAssertTrue(app.buttons["bottomTab.explore"].firstMatch.isSelected)
 
-        let searchField = app.textFields["搜索歌曲、歌手、专辑、歌单"].firstMatch
-        measureSwitch("explore-to-search-first", tab: search, destination: searchField)
-        XCTAssertTrue(search.isSelected)
+        measureSwitch("explore-to-search-first", tabIdentifier: "bottomTab.search",
+                      destinationIdentifier: "searchTabEmptyState")
+        XCTAssertTrue(app.buttons["bottomTab.search"].firstMatch.isSelected)
 
-        let libraryRoot = app.descendants(matching: .any)["libraryTabRoot"].firstMatch
-        measureSwitch("search-to-library-first", tab: library, destination: libraryRoot)
-        XCTAssertTrue(library.isSelected)
-        XCTAssertFalse(home.isSelected)
-        XCTAssertFalse(explore.isSelected)
-        XCTAssertFalse(search.isSelected)
+        measureSwitch("search-to-library-first", tabIdentifier: "bottomTab.library",
+                      destinationIdentifier: "libraryTabRoot")
+        XCTAssertTrue(app.buttons["bottomTab.library"].firstMatch.isSelected)
+        XCTAssertFalse(app.buttons["bottomTab.home"].firstMatch.isSelected)
+        XCTAssertFalse(app.buttons["bottomTab.explore"].firstMatch.isSelected)
+        XCTAssertFalse(app.buttons["bottomTab.search"].firstMatch.isSelected)
 
-        measureSwitch("library-to-explore-return", tab: explore, destination: exploreRoot)
-        XCTAssertTrue(explore.isSelected)
+        measureSwitch("library-to-explore-return", tabIdentifier: "bottomTab.explore",
+                      destinationIdentifier: "exploreTabRoot")
+        XCTAssertTrue(app.buttons["bottomTab.explore"].firstMatch.isSelected)
 
         for cycle in 1...3 {
-            measureSwitch("explore-to-search-warm-\(cycle)", tab: search, destination: searchField)
-            measureSwitch("search-to-explore-warm-\(cycle)", tab: explore, destination: exploreRoot)
+            measureSwitch("explore-to-search-warm-\(cycle)", tabIdentifier: "bottomTab.search",
+                          destinationIdentifier: "searchTabEmptyState")
+            measureSwitch("search-to-explore-warm-\(cycle)", tabIdentifier: "bottomTab.explore",
+                          destinationIdentifier: "exploreTabRoot")
         }
+
+        // Route existence and actual hit-testing are separate checks: after a
+        // warm Search route, tap the freshly queried field and require the real
+        // keyboard to appear.
+        measureSwitch("explore-to-search-input-interaction", tabIdentifier: "bottomTab.search",
+                      destinationIdentifier: "searchTabEmptyState")
+        let interactiveSearchField = app.textFields["搜索歌曲、歌手、专辑、歌单"].firstMatch
+        XCTAssertTrue(interactiveSearchField.waitForExistence(timeout: 10))
+        interactiveSearchField.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10),
+                      "Tapping Search input after a warm route must present the keyboard.")
     }
 
     @MainActor
@@ -244,16 +247,22 @@ final class CodaIOSUITests: XCTestCase {
         // The first swipe above proves the feed moves. XCTest's follow-up swipeDown
         // did not reliably restore the original accessibility frame on iOS 26, so
         // do not gate the frame-hitch measurements on an exact return-to-top frame.
+        scrollPage.swipeDown(velocity: .fast)
         print("SCROLL_STAGE surface=\(surface) profile=\(profile) first-swipe-verified; metric-collection-starting offsetY=\(firstShelf.frame.minY)")
 
         let options = XCTMeasureOptions()
         options.iterationCount = 3
-        print("SCROLL_HITCH_MEASURE surface=\(surface) profile=\(profile) metrics=XCTHitchMetric+XCTOSSignpostMetric.scrollingAndDecelerationMetric gesture=swipeUp+swipeDown recorded_iterations=3")
-        measure(metrics: [XCTHitchMetric(application: app), XCTOSSignpostMetric.scrollingAndDecelerationMetric], options: options) {
+        options.invocationOptions = .manuallyStop
+        print("SCROLL_HITCH_MEASURE surface=\(surface) profile=\(profile) metrics=XCTHitchMetric gesture=swipeUp manuallyStop reset=swipeDown recorded_iterations=3")
+        measure(metrics: [XCTHitchMetric(application: app)], options: options) {
             print("SCROLL_STAGE surface=\(surface) profile=\(profile) metric-iteration-start")
-            scrollPage.swipeUp()
+            scrollPage.swipeUp(velocity: .fast)
             print("SCROLL_STAGE surface=\(surface) profile=\(profile) metric-swipe-up-completed")
-            scrollPage.swipeDown()
+            stopMeasuring()
+            print("SCROLL_STAGE surface=\(surface) profile=\(profile) metric-measurement-stopped")
+            // Restore outside the recorded interval so each iteration measures
+            // scrolling rather than including the reset gesture.
+            scrollPage.swipeDown(velocity: .fast)
             print("SCROLL_STAGE surface=\(surface) profile=\(profile) metric-swipe-down-completed")
         }
         print("SCROLL_STAGE surface=\(surface) profile=\(profile) metric-collection-completed")

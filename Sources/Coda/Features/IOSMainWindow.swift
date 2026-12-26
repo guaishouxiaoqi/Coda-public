@@ -2,6 +2,8 @@ import Combine
 import SwiftUI
 
 #if os(iOS)
+import UIKit
+
 @MainActor
 private final class IOSRootAccountSession: ObservableObject {
     static let shared = IOSRootAccountSession()
@@ -54,44 +56,147 @@ private final class IOSRootChromeSettings: ObservableObject {
 }
 
 @MainActor
-private struct PlaybackLiveActivitySync: ViewModifier {
+private struct PlaybackActivityCleanup: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
-    private var player: PlayerService { PlayerService.shared }
-    private var settings: SettingsManager { SettingsManager.shared }
 
     func body(content: Content) -> some View {
         content
-            .task { await syncPlaybackActivity() }
-            .onReceive(player.$isPlaying.removeDuplicates().dropFirst()) { _ in scheduleSync() }
-            .onReceive(player.$currentTrack.map { $0?.id }.removeDuplicates().dropFirst()) { _ in scheduleSync() }
-            .onReceive(player.$duration.removeDuplicates().dropFirst()) { _ in scheduleSync() }
-            .onReceive(player.clock.$progress
-                .removeDuplicates(by: { abs($0 - $1) < 1.0 })
-                .dropFirst()) { _ in scheduleSync() }
-            .onReceive(settings.$dynamicIslandProgressRingEnabled.removeDuplicates().dropFirst()) { _ in scheduleSync() }
+            .task {
+                guard #available(iOS 16.1, *) else { return }
+                await CodaPlaybackLiveActivityManager.shared.end()
+            }
             .onChange(of: scenePhase) { phase in
-                if phase == .active { scheduleSync() }
+                guard phase != .active else { return }
+                Task { @MainActor in
+                    guard #available(iOS 16.1, *) else { return }
+                    await CodaPlaybackLiveActivityManager.shared.end()
+                }
             }
     }
+}
 
-    private func scheduleSync() {
-        Task { @MainActor in await syncPlaybackActivity() }
+/// Draws the playback fraction in Coda's foreground UI; this view never requests an ActivityKit activity.
+@MainActor
+private struct DynamicIslandProgressRingOverlay: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var player = PlayerService.shared
+    @ObservedObject private var clock = PlayerService.shared.clock
+    @ObservedObject private var settings = SettingsManager.shared
+#if DEBUG
+    @State private var testPlaybackDidEnterBackground = false
+    private var usesUITestPlayback: Bool {
+        ProcessInfo.processInfo.arguments.contains("-codaUITest.progressRingPlayback")
+            && !testPlaybackDidEnterBackground
+    }
+    private var usesUITestPausedPlayback: Bool {
+        ProcessInfo.processInfo.arguments.contains("-codaUITest.progressRingPaused")
+    }
+    private var usesUITestPlayingState: Bool {
+        usesUITestPlayback && !usesUITestPausedPlayback
+    }
+#else
+    private var usesUITestPlayback: Bool { false }
+    private var usesUITestPlayingState: Bool { false }
+#endif
+
+    private static let lineWidth: CGFloat = 2.5
+    private static let padding: CGFloat = 3 + lineWidth / 2
+    private static let rainbow = [
+        Color.red, Color.orange, Color.yellow, Color.green,
+        Color.cyan, Color.blue, Color.purple, Color.pink, Color.red
+    ]
+
+    private var playbackDuration: TimeInterval {
+#if DEBUG
+        if usesUITestPlayback, player.currentTrack == nil { return 180 }
+#endif
+        return player.duration
     }
 
-    private func syncPlaybackActivity() async {
-        guard #available(iOS 16.1, *) else { return }
-        let eligibility = CodaPlaybackLiveActivityEligibility.evaluate(
+    private var playbackProgress: TimeInterval {
+#if DEBUG
+        if usesUITestPlayback, player.currentTrack == nil { return 42 }
+#endif
+        return clock.progress
+    }
+
+    private var progressFraction: Double {
+        guard playbackDuration.isFinite, playbackDuration > 0,
+              playbackProgress.isFinite else { return 0 }
+        return min(max(playbackProgress / playbackDuration, 0), 1)
+    }
+
+    private var isEligible: Bool {
+        CodaPlaybackProgressRingEligibility.evaluate(
             featureEnabled: settings.dynamicIslandProgressRingEnabled,
-            hasTrack: player.currentTrack != nil,
-            isPlaying: player.isPlaying
-        )
-        await CodaPlaybackLiveActivityManager.shared.sync(
-            eligibility: eligibility,
-            trackID: player.currentTrack.map { String(describing: $0.id) },
-            progress: player.progress,
-            duration: player.duration,
-            isPlaying: player.isPlaying
-        )
+            hasTrack: player.currentTrack != nil || usesUITestPlayback,
+            isPlaying: player.isPlaying || usesUITestPlayingState,
+            isAppActive: scenePhase == .active
+        ).isEligible && playbackDuration.isFinite && playbackDuration > 0
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            if isEligible, let cutout = islandFrame(in: geometry) {
+                let ringFrame = cutout.insetBy(dx: -Self.padding, dy: -Self.padding)
+                ZStack {
+                    Capsule()
+                        .stroke(Color.white.opacity(0.20), lineWidth: Self.lineWidth)
+                    Capsule()
+                        .trim(from: 0, to: max(progressFraction, 0.004))
+                        .stroke(
+                            AngularGradient(gradient: Gradient(colors: Self.rainbow), center: .center),
+                            style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round)
+                        )
+                        .rotationEffect(.degrees(-90))
+                }
+                .frame(width: ringFrame.width, height: ringFrame.height)
+                .position(x: ringFrame.midX, y: ringFrame.midY)
+                .accessibilityElement(children: .ignore)
+                .accessibilityIdentifier("dynamicIslandProgressRingOverlay")
+                .accessibilityLabel("灵动岛播放进度")
+                .accessibilityValue("\(Int(progressFraction * 100))%")
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .onChange(of: scenePhase) { phase in
+#if DEBUG
+            if phase != .active,
+               ProcessInfo.processInfo.arguments.contains("-codaUITest.progressRingPlayback") {
+                testPlaybackDidEnterBackground = true
+            }
+#endif
+        }
+    }
+
+    /// iOS 26.5 exposes the Dynamic Island only through the private screen exclusion shape.
+    private func islandFrame(in geometry: GeometryProxy) -> CGRect? {
+        guard let scene = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.keyWindow != nil }),
+              let window = scene.keyWindow else { return nil }
+
+        let screen = scene.screen
+        let exclusionSelector = NSSelectorFromString("_exclusionArea")
+        let rectSelector = NSSelectorFromString("rect")
+        guard screen.responds(to: exclusionSelector),
+              let shape = screen.value(forKey: "_exclusionArea") as AnyObject?,
+              shape.responds(to: rectSelector),
+              let exclusionValue = shape.value(forKey: "rect") as? NSValue else { return nil }
+
+        let cutout = exclusionValue.cgRectValue
+        guard cutout.minY > 4,
+              cutout.width > cutout.height * 2,
+              cutout.height > 20, cutout.height < 50 else { return nil }
+        let portraitBounds = screen.fixedCoordinateSpace.bounds
+        guard cutout.width < 220,
+              abs(cutout.midX - portraitBounds.midX) < 24 else { return nil }
+
+        let inWindow = window.convert(cutout, from: screen.fixedCoordinateSpace)
+        let geometryOrigin = geometry.frame(in: .global).origin
+        let localFrame = inWindow.offsetBy(dx: -geometryOrigin.x, dy: -geometryOrigin.y)
+        return localFrame.intersects(CGRect(origin: .zero, size: geometry.size)) ? localFrame : nil
     }
 }
 
@@ -1046,7 +1151,7 @@ public struct IOSMainWindow: View {
             .environment(\.openLogin, loginRouter.action { showLogin = true })
             .environment(\.openDestination, destinationRouter.action(openDestination))
             .modifier(PlaybackLifecycle())
-            .modifier(PlaybackLiveActivitySync())
+            .modifier(PlaybackActivityCleanup())
             .modifier(PluginInterfaceHost())
             .modifier(PlayerChromeGate { ScreenAwake(enabled: !rootSettings.lowPowerMode && rootSettings.keepNowPlayingAwake && $0) })
             .task {
@@ -1076,6 +1181,7 @@ public struct IOSMainWindow: View {
             .modifier(RemoteAnnouncementHost())
             .modifier(MusicVideoPresentationHost())
             .modifier(PlayerChromeTopOverlay(toasts: toasts))
+            .overlay { DynamicIslandProgressRingOverlay() }
     }
 
     /// The player loads its own artwork; the shared copy serves the ambient background.
@@ -1233,6 +1339,7 @@ public struct IOSMainWindow: View {
         .modifier(NowPlayingLoginPresenter())
         // The cover sits above the root overlay, so it shows toasts itself.
         .modifier(ToastOverlay())
+        .overlay { DynamicIslandProgressRingOverlay() }
     }
 
     @ViewBuilder

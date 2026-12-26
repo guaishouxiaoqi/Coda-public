@@ -780,13 +780,13 @@ private struct LyricsAndStageSettingsPage: View {
                 )
                 settingsToggleRow(
                     "灵动岛进度圈",
-                    detail: "开启后只要 Coda 正在播放音乐就显示，退后台仍保留；暂停/停止或关闭开关后结束。无需 Folia、全屏、横屏或 MV；样式由 iOS 分配",
+                    detail: "开启后仅在 Coda 前台播放时于灵动岛外绘制进度环；暂停、切到后台或关闭开关后隐藏，不创建后台或锁屏实时活动。仅支持带灵动岛的机型",
                     isOn: $settings.dynamicIslandProgressRingEnabled
                 )
                 #if os(iOS)
                 if settings.dynamicIslandProgressRingEnabled {
                     if #available(iOS 16.1, *) {
-                        LiveActivityDiagnosticStatusRow()
+                        DynamicIslandProgressRingStatusRow()
                     } else {
                         Label("需要 iOS 16.1 或更新版本", systemImage: "info.circle")
                             .font(.footnote)
@@ -833,15 +833,22 @@ private struct LyricsAndStageSettingsPage: View {
 #if os(iOS)
 @available(iOS 16.1, *)
 @MainActor
-private struct LiveActivityDiagnosticStatusRow: View {
-    @ObservedObject private var manager = CodaPlaybackLiveActivityManager.shared
-
+private struct DynamicIslandProgressRingStatusRow: View {
     var body: some View {
-        Label(manager.diagnostic.message, systemImage: manager.diagnostic.symbolName)
-            .font(.footnote)
-            .foregroundStyle(manager.diagnostic.requiresAction ? Color.orange : Color.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("dynamicIslandProgressRingStatus")
+        VStack(alignment: .leading, spacing: 6) {
+            Label("仅在 Coda 前台播放时显示应用内进度环；不会启动 Live Activity。", systemImage: "info.circle")
+                .font(.footnote)
+                .foregroundStyle(Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("dynamicIslandProgressRingStatus")
+#if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-codaUITest.progressRingPlayback") {
+                Text("当前 ActivityKit 活动数：\(CodaPlaybackLiveActivityManager.shared.activeActivityCountForUITests)")
+                    .font(.footnote)
+                    .accessibilityIdentifier("dynamicIslandProgressRingActivityCount")
+            }
+#endif
+        }
     }
 }
 #endif

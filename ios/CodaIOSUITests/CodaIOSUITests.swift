@@ -1844,6 +1844,111 @@ final class CodaIOSUITests: XCTestCase {
     }
 
     @MainActor
+    func testDynamicIslandProgressRingIsForegroundOnlyAndCreatesNoLiveActivity() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+            "-onboarding.completed", "YES",
+            "-disclaimer.acceptedVersion", "999",
+            "-settings.enhancedFeaturesEnabled", "YES",
+            "-settings.dynamicIslandProgressRingEnabled", "YES",
+            "-codaUITest.progressRingPlayback",
+        ]
+        app.launch()
+
+        // This Debug-only fixture validates drawing/geometry, not the audio engine itself.
+        let ring = app.descendants(matching: .any)["dynamicIslandProgressRingOverlay"].firstMatch
+        XCTAssertTrue(ring.waitForExistence(timeout: 15),
+                      "The foreground app should draw the progress ring around the iPhone 17 Pro Dynamic Island.")
+        XCTAssertEqual(ring.value as? String, "23%", "The ring must expose playback progress, not track details.")
+        XCTAssertLessThan(abs(ring.frame.midX - XCUIScreen.main.bounds.midX), 24,
+                          "The progress ring should be horizontally centered around the hardware cutout.")
+        XCTAssertLessThan(ring.frame.minY, 100,
+                          "The progress ring should sit at the top of the screen around the Dynamic Island.")
+        attachScreen("Foreground Dynamic Island progress ring inside Coda")
+
+        let library = app.buttons["bottomTab.library"]
+        XCTAssertTrue(library.waitForExistence(timeout: 15))
+        library.tap()
+        let settingsButton = app.buttons["设置"].firstMatch
+        XCTAssertTrue(settingsButton.waitForExistence(timeout: 10))
+        settingsButton.tap()
+
+        let lyricsAndStage = app.buttons["歌词舞台、字体与分享"].firstMatch
+        for _ in 0..<5 {
+            if lyricsAndStage.exists && lyricsAndStage.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(lyricsAndStage.waitForExistence(timeout: 10))
+        XCTAssertTrue(lyricsAndStage.isHittable, "The progress ring status page must be tappable.")
+        lyricsAndStage.tap()
+
+        let status = app.descendants(matching: .any)["dynamicIslandProgressRingStatus"].firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertTrue(status.label.contains("不会启动 Live Activity"), status.label)
+
+        let activityCount = app.descendants(matching: .any)["dynamicIslandProgressRingActivityCount"].firstMatch
+        XCTAssertTrue(activityCount.waitForExistence(timeout: 10))
+        let noForegroundActivity = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "当前 ActivityKit 活动数：0"),
+            object: activityCount
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [noForegroundActivity], timeout: 10), .completed,
+                       "The in-app ring must not create a foreground Live Activity.")
+        attachScreen("No ActivityKit activity while foreground ring is visible")
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5),
+                      "Coda must enter the background before verifying the ring is hidden.")
+        attachScreen("SpringBoard with no background Dynamic Island activity")
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+
+        let ringHidden = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: ring
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [ringHidden], timeout: 10), .completed,
+                       "The app overlay ring must disappear when Coda returns without active playback.")
+        let noBackgroundActivity = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "当前 ActivityKit 活动数：0"),
+            object: activityCount
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [noBackgroundActivity], timeout: 10), .completed,
+                       "No ActivityKit activity may remain after Coda entered the background.")
+        attachScreen("Ring hidden and no Live Activity after background return")
+    }
+
+    @MainActor
+    func testDynamicIslandProgressRingStaysHiddenWithoutTrackOrWhilePaused() {
+        let app = XCUIApplication()
+        let baseArguments = [
+            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+            "-onboarding.completed", "YES",
+            "-disclaimer.acceptedVersion", "999",
+            "-settings.enhancedFeaturesEnabled", "YES",
+            "-settings.dynamicIslandProgressRingEnabled", "YES",
+        ]
+
+        app.launchArguments = baseArguments
+        app.launch()
+        let withoutTrack = app.descendants(matching: .any)["dynamicIslandProgressRingOverlay"].firstMatch
+        XCTAssertFalse(withoutTrack.waitForExistence(timeout: 3),
+                       "The ring must stay hidden when playback has no current track.")
+        app.terminate()
+
+        app.launchArguments = baseArguments + [
+            "-codaUITest.progressRingPlayback",
+            "-codaUITest.progressRingPaused",
+        ]
+        app.launch()
+        let whilePaused = app.descendants(matching: .any)["dynamicIslandProgressRingOverlay"].firstMatch
+        XCTAssertFalse(whilePaused.waitForExistence(timeout: 3),
+                       "The ring must stay hidden when a current track is paused.")
+        app.terminate()
+    }
+
+    @MainActor
     private func attachScreen(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name

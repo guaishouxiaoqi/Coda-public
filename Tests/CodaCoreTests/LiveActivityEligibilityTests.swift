@@ -1,37 +1,50 @@
 import Testing
 @testable import CodaCore
 
-@Suite("Live Activity playback eligibility")
+@Suite("Foreground playback progress ring eligibility")
 struct LiveActivityEligibilityTests {
-    @Test func playingTrackStartsRegardlessOfPresentationMode() {
-        #expect(CodaPlaybackLiveActivityEligibility.evaluate(
+    @Test func playingTrackQualifiesOnlyInActiveForeground() {
+        #expect(CodaPlaybackProgressRingEligibility.evaluate(
             featureEnabled: true,
             hasTrack: true,
-            isPlaying: true
+            isPlaying: true,
+            isAppActive: true
         ) == .eligible)
     }
 
-    @Test func pausedOrStoppedPlaybackDoesNotQualify() {
-        #expect(CodaPlaybackLiveActivityEligibility.evaluate(
+    @Test func backgroundPlaybackDoesNotQualify() {
+        #expect(CodaPlaybackProgressRingEligibility.evaluate(
             featureEnabled: true,
             hasTrack: true,
-            isPlaying: false
+            isPlaying: true,
+            isAppActive: false
+        ) == .appInactive)
+    }
+
+    @Test func pausedOrStoppedPlaybackDoesNotQualify() {
+        #expect(CodaPlaybackProgressRingEligibility.evaluate(
+            featureEnabled: true,
+            hasTrack: true,
+            isPlaying: false,
+            isAppActive: true
         ) == .playbackStopped)
     }
 
-    @Test func toggleOffAlwaysBlocksActivity() {
-        #expect(CodaPlaybackLiveActivityEligibility.evaluate(
+    @Test func toggleOffAlwaysBlocksRing() {
+        #expect(CodaPlaybackProgressRingEligibility.evaluate(
             featureEnabled: false,
             hasTrack: true,
-            isPlaying: true
+            isPlaying: true,
+            isAppActive: true
         ) == .featureDisabled)
     }
 
     @Test func missingTrackCannotProduceProgress() {
-        #expect(CodaPlaybackLiveActivityEligibility.evaluate(
+        #expect(CodaPlaybackProgressRingEligibility.evaluate(
             featureEnabled: true,
             hasTrack: false,
-            isPlaying: true
+            isPlaying: true,
+            isAppActive: true
         ) == .noTrack)
     }
 }

@@ -14,22 +14,41 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 45
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
-      - name: Test Live Activity playback eligibility
+      - name: Verify Xcode 26.5 and iOS 26.5 simulator runtime
+        run: |
+          xcodebuild -version
+          test "$(xcodebuild -version | awk 'NR == 1 { print $2 }')" = "26.5"
+          xcrun simctl list runtimes | grep -F "iOS 26.5"
+      - name: Test foreground playback progress ring eligibility
         run: swift test --filter LiveActivityEligibilityTests
+      - name: Verify the app does not request Live Activities
+        run: |
+          if grep -R -n -F 'Activity.request(' Sources/Coda; then
+            echo "The foreground progress ring must not create ActivityKit activities."
+            exit 1
+          fi
       - name: Build iOS app without signing
         run: |
           xcodebuild -workspace ios/CodaIOS.xcworkspace -scheme CodaIOS \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/ios-dd" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Ensure Release excludes the debug playback fixture
+        run: |
+          APP="$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app"
+          EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP/Info.plist")
+          if strings "$APP/$EXECUTABLE" | grep -F -e 'codaUITest.progressRingPlayback' -e 'codaUITest.progressRingPaused'; then
+            echo "The debug playback fixture must not be included in the Release IPA."
+            exit 1
+          fi
       - name: Verify phone bottom navigation routes
         run: |
           xcodebuild -workspace ios/CodaIOS.xcworkspace -scheme CodaIOS \
             -configuration Debug \
-            -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=latest' \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
             -derivedDataPath "$RUNNER_TEMP/ios-dd" \
             -resultBundlePath "$RUNNER_TEMP/NavigationTests.xcresult" \
             -only-testing:CodaIOSUITests/CodaIOSUITests/testPhoneBottomNavigationRoutesExploreSearchAndLibrary \
@@ -42,10 +61,39 @@ jobs:
           path: ${{ runner.temp }}/NavigationTests.xcresult
           if-no-files-found: ignore
           retention-days: 7
+      - name: Verify foreground app overlay ring on iPhone 17 Pro simulator
+        run: |
+          xcodebuild -workspace ios/CodaIOS.xcworkspace -scheme CodaIOS \
+            -configuration Debug \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
+            -derivedDataPath "$RUNNER_TEMP/ios-dd" \
+            -resultBundlePath "$RUNNER_TEMP/ProgressRingUITest.xcresult" \
+            -only-testing:CodaIOSUITests/CodaIOSUITests/testDynamicIslandProgressRingIsForegroundOnlyAndCreatesNoLiveActivity \
+            -only-testing:CodaIOSUITests/CodaIOSUITests/testDynamicIslandProgressRingStaysHiddenWithoutTrackOrWhilePaused \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test
+      - name: Export progress ring simulator screenshots
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/ProgressRingUITest.xcresult" ]; then
+            xcrun xcresulttool export attachments \
+              --path "$RUNNER_TEMP/ProgressRingUITest.xcresult" \
+              --output-path "$RUNNER_TEMP/ProgressRingUITestAttachments" \
+              || echo "Screenshot export failed; raw xcresult will still be uploaded."
+          fi
+      - name: Upload foreground overlay simulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProgressRing-iPhone17Pro-iOS26.5-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/ProgressRingUITest.xcresult
+            ${{ runner.temp }}/ProgressRingUITestAttachments
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Package unsigned IPA
         run: |
           VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/Info.plist")
-          test "$VERSION" = "0.1.15"
+          test "$VERSION" = "0.1.16"
           EXTENSION="$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/PlugIns/CodaLiveActivity.appex"
           test -d "$EXTENSION"
           test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXTENSION/Info.plist")" = "com.apple.widgetkit-extension"

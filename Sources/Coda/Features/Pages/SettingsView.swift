@@ -780,9 +780,20 @@ private struct LyricsAndStageSettingsPage: View {
                 )
                 settingsToggleRow(
                     "灵动岛进度圈",
-                    detail: "在全屏沉浸或横屏舞台 / MV 播放时显示进度；具体位置与样式由 iOS 分配",
+                    detail: "开启后只要 Coda 正在播放音乐就显示，退后台仍保留；暂停/停止或关闭开关后结束。无需 Folia、全屏、横屏或 MV；样式由 iOS 分配",
                     isOn: $settings.dynamicIslandProgressRingEnabled
                 )
+                #if os(iOS)
+                if settings.dynamicIslandProgressRingEnabled {
+                    if #available(iOS 16.1, *) {
+                        LiveActivityDiagnosticStatusRow()
+                    } else {
+                        Label("需要 iOS 16.1 或更新版本", systemImage: "info.circle")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                #endif
                 if settings.foliaKineticLyricsEnabled {
                     Picker("默认动态歌词舞台", selection: $settings.foliaStageModeRaw) {
                         ForEach(FoliaStageMode.allCases) { mode in
@@ -818,6 +829,22 @@ private struct LyricsAndStageSettingsPage: View {
         .settingsPageTitle("歌词舞台、字体与分享")
     }
 }
+
+#if os(iOS)
+@available(iOS 16.1, *)
+@MainActor
+private struct LiveActivityDiagnosticStatusRow: View {
+    @ObservedObject private var manager = CodaPlaybackLiveActivityManager.shared
+
+    var body: some View {
+        Label(manager.diagnostic.message, systemImage: manager.diagnostic.symbolName)
+            .font(.footnote)
+            .foregroundStyle(manager.diagnostic.requiresAction ? Color.orange : Color.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("dynamicIslandProgressRingStatus")
+    }
+}
+#endif
 
 private struct AutoMixSettingsPage: View {
     @EnvironmentObject private var settings: SettingsManager

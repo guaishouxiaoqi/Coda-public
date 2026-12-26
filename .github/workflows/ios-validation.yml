@@ -17,6 +17,8 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
+      - name: Test Live Activity playback eligibility
+        run: swift test --filter LiveActivityEligibilityTests
       - name: Build iOS app without signing
         run: |
           xcodebuild -workspace ios/CodaIOS.xcworkspace -scheme CodaIOS \
@@ -43,7 +45,7 @@ jobs:
       - name: Package unsigned IPA
         run: |
           VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/Info.plist")
-          test "$VERSION" = "0.1.14"
+          test "$VERSION" = "0.1.15"
           EXTENSION="$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/PlugIns/CodaLiveActivity.appex"
           test -d "$EXTENSION"
           test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXTENSION/Info.plist")" = "com.apple.widgetkit-extension"

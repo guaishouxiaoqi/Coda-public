@@ -53,6 +53,48 @@ private final class IOSRootChromeSettings: ObservableObject {
     }
 }
 
+@MainActor
+private struct PlaybackLiveActivitySync: ViewModifier {
+    @Environment(\.scenePhase) private var scenePhase
+    private var player: PlayerService { PlayerService.shared }
+    private var settings: SettingsManager { SettingsManager.shared }
+
+    func body(content: Content) -> some View {
+        content
+            .task { await syncPlaybackActivity() }
+            .onReceive(player.$isPlaying.removeDuplicates().dropFirst()) { _ in scheduleSync() }
+            .onReceive(player.$currentTrack.map { $0?.id }.removeDuplicates().dropFirst()) { _ in scheduleSync() }
+            .onReceive(player.$duration.removeDuplicates().dropFirst()) { _ in scheduleSync() }
+            .onReceive(player.clock.$progress
+                .removeDuplicates(by: { abs($0 - $1) < 1.0 })
+                .dropFirst()) { _ in scheduleSync() }
+            .onReceive(settings.$dynamicIslandProgressRingEnabled.removeDuplicates().dropFirst()) { _ in scheduleSync() }
+            .onChange(of: scenePhase) { phase in
+                if phase == .active { scheduleSync() }
+            }
+    }
+
+    private func scheduleSync() {
+        Task { @MainActor in await syncPlaybackActivity() }
+    }
+
+    private func syncPlaybackActivity() async {
+        guard #available(iOS 16.1, *) else { return }
+        let eligibility = CodaPlaybackLiveActivityEligibility.evaluate(
+            featureEnabled: settings.dynamicIslandProgressRingEnabled,
+            hasTrack: player.currentTrack != nil,
+            isPlaying: player.isPlaying
+        )
+        await CodaPlaybackLiveActivityManager.shared.sync(
+            eligibility: eligibility,
+            trackID: player.currentTrack.map { String(describing: $0.id) },
+            progress: player.progress,
+            duration: player.duration,
+            isPlaying: player.isPlaying
+        )
+    }
+}
+
 private struct IOSAmbientBackgroundLayer: View {
     @ObservedObject var artworkStore: NowPlayingArtworkStore
     @ObservedObject private var rootSettings = IOSRootChromeSettings.shared
@@ -1004,6 +1046,7 @@ public struct IOSMainWindow: View {
             .environment(\.openLogin, loginRouter.action { showLogin = true })
             .environment(\.openDestination, destinationRouter.action(openDestination))
             .modifier(PlaybackLifecycle())
+            .modifier(PlaybackLiveActivitySync())
             .modifier(PluginInterfaceHost())
             .modifier(PlayerChromeGate { ScreenAwake(enabled: !rootSettings.lowPowerMode && rootSettings.keepNowPlayingAwake && $0) })
             .task {

@@ -1555,7 +1555,9 @@ final class SettingsManager: ObservableObject {
             if !dynamicIslandProgressRingEnabled {
                 Task { @MainActor in
                     if #available(iOS 16.1, *) {
-                        await CodaPlaybackLiveActivityManager.shared.end()
+                        await CodaPlaybackLiveActivityManager.shared.end(
+                            diagnostic: .eligibility(.featureDisabled)
+                        )
                     }
                 }
             }

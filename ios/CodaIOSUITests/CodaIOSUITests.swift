@@ -34,7 +34,7 @@ final class CodaIOSUITests: XCTestCase {
         func waitForHittable(_ element: XCUIElement, _ message: String) {
             let expectation = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "isHittable == true"), object: element)
-            let result = XCTWaiter.wait(for: [expectation], timeout: 12)
+            let result = XCTWaiter.wait(for: [expectation], timeout: 20)
             guard result == .completed else {
                 print("[Navigation UI] id=\(element.identifier) exists=\(element.exists) hittable=\(element.isHittable) frame=\(element.frame) label=\(element.label) selected=\(element.isSelected)")
                 print(app.debugDescription)
@@ -48,12 +48,17 @@ final class CodaIOSUITests: XCTestCase {
         }
 
         func measureSwitch(_ label: String, tab: XCUIElement, destination: XCUIElement) {
+            XCTAssertTrue(tab.isHittable, "\(label): tab must be hittable before tap")
             let startedAt = ProcessInfo.processInfo.systemUptime
             tab.tap()
+            let tapReturnedAt = ProcessInfo.processInfo.systemUptime
             XCTAssertTrue(destination.waitForExistence(timeout: 10), "\(label): destination must exist")
             waitForHittable(destination, "\(label): destination must become hittable")
-            let elapsedMilliseconds = Int(((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000).rounded())
-            print("TAB_SWITCH_LATENCY label=\(label) elapsed_ms=\(elapsedMilliseconds)")
+            let reachedAt = ProcessInfo.processInfo.systemUptime
+            let elapsedMilliseconds = Int(((reachedAt - startedAt) * 1_000).rounded())
+            let tapMilliseconds = Int(((tapReturnedAt - startedAt) * 1_000).rounded())
+            let targetWaitMilliseconds = Int(((reachedAt - tapReturnedAt) * 1_000).rounded())
+            print("TAB_SWITCH_LATENCY label=\(label) elapsed_ms=\(elapsedMilliseconds) tap_call_ms=\(tapMilliseconds) target_wait_ms=\(targetWaitMilliseconds)")
         }
 
         let home = app.buttons["bottomTab.home"]

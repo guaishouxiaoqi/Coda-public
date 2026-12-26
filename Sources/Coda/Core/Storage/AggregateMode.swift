@@ -120,7 +120,7 @@ final class AggregateMode: ObservableObject {
             return [HomeScrollTestPlatform.provider]
         }
 #endif
-        order.filter { isEnabled($0) && (userID(of: $0) != nil || guestProviders.contains($0)) }
+        return order.filter { isEnabled($0) && (userID(of: $0) != nil || guestProviders.contains($0)) }
     }
 
     /// Search uses enabled platforms that can actually serve search requests:

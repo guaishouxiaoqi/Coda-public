@@ -32,12 +32,33 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/NavigationTests.xcresult" \
             -only-testing:CodaIOSUITests/CodaIOSUITests/testPhoneBottomNavigationRoutesExploreSearchAndLibrary \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test
+      - name: Measure Explore vertical scrolling hitches
+        run: |
+          xcodebuild -workspace ios/CodaIOS.xcworkspace -scheme CodaIOS \
+            -configuration Release \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=latest' \
+            -derivedDataPath "$RUNNER_TEMP/ios-dd" \
+            -resultBundlePath "$RUNNER_TEMP/ScrollPerformance.xcresult" \
+            -only-testing:CodaIOSUITests/CodaIOSUITests/testPhoneExploreVerticalScrollHitches \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test
+      - name: Export Explore scrolling metrics
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/ScrollPerformance.xcresult" ]; then
+            xcrun xcresulttool get test-results metrics \
+              --path "$RUNNER_TEMP/ScrollPerformance.xcresult" --compact \
+              | tee "$RUNNER_TEMP/ScrollPerformanceMetrics.json"
+          else
+            echo "Scroll performance result bundle was not created."
+          fi
       - name: Upload navigation test diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: NavigationTests-${{ github.run_id }}
-          path: ${{ runner.temp }}/NavigationTests.xcresult
+          path: |
+            ${{ runner.temp }}/NavigationTests.xcresult
+            ${{ runner.temp }}/ScrollPerformance.xcresult
           if-no-files-found: ignore
           retention-days: 7
       - name: Package unsigned IPA

@@ -91,6 +91,64 @@ final class CodaIOSUITests: XCTestCase {
     }
 
     @MainActor
+    func testPhoneExploreVerticalScrollHitches() throws {
+        guard #available(iOS 26.0, *) else {
+            throw XCTSkip("XCTHitchMetric requires an iOS 26 simulator.")
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["CODA_PLAYER_TRANSITION_DIAGNOSTICS"] = "1"
+        app.launchArguments = [
+            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+            "-onboarding.completed", "YES",
+            "-disclaimer.acceptedVersion", "999",
+        ]
+        let originalOrientation = XCUIDevice.shared.orientation
+        defer { XCUIDevice.shared.orientation = originalOrientation }
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+
+        let explore = app.buttons["bottomTab.explore"]
+        XCTAssertTrue(explore.waitForExistence(timeout: 20))
+        explore.tap()
+        let scrollPage = app.descendants(matching: .any)["exploreTabRoot"].firstMatch
+        XCTAssertTrue(scrollPage.waitForExistence(timeout: 10))
+        let firstShelf = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "exploreShelf-"))
+            .firstMatch
+        XCTAssertTrue(firstShelf.waitForExistence(timeout: 45),
+                      "Explore must expose a category shelf so the test measures real feed scrolling.")
+
+        let initialShelfY = firstShelf.frame.minY
+        let firstScrollStartedAt = ProcessInfo.processInfo.systemUptime
+        scrollPage.swipeUp()
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            firstShelf.frame.minY < initialShelfY - 20
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 5), .completed,
+                       "The Explore feed must move vertically during the measured gesture.")
+        let firstScrollMilliseconds = Int(((ProcessInfo.processInfo.systemUptime - firstScrollStartedAt) * 1_000).rounded())
+        print("VERTICAL_SCROLL_LATENCY surface=Explore phase=first-scroll elapsed_ms=\(firstScrollMilliseconds)")
+
+        scrollPage.swipeDown()
+        let returnedToTop = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            firstShelf.frame.minY >= initialShelfY - 20
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [returnedToTop], timeout: 5), .completed,
+                       "Reset the Explore feed before repeated scroll measurements.")
+
+        let options = XCTMeasureOptions()
+        options.iterationCount = 3
+        print("SCROLL_HITCH_MEASURE surface=Explore gesture=swipeUp+swipeDown recorded_iterations=3")
+        measure(metrics: [
+            XCTHitchMetric(application: app),
+            XCTOSSignpostMetric.scrollingAndDecelerationMetric,
+        ], options: options) {
+            scrollPage.swipeUp()
+            scrollPage.swipeDown()
+        }
+    }
+
+    @MainActor
     func testLegacyIPadPlayerSpacingAndDragToDismiss() throws {
         try requireLegacyIPad()
         if #available(iOS 18.0, *) { throw XCTSkip("This regression targets iPadOS 16/17.") }

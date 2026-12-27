@@ -171,7 +171,6 @@ private struct DynamicIslandProgressRingOverlay: View {
                                 AngularGradient(gradient: Gradient(colors: Self.rainbow), center: .center),
                                 style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round)
                             )
-                            .rotationEffect(.degrees(-90))
                     }
                     .frame(width: ringFrame.width, height: ringFrame.height)
                     .position(x: ringFrame.midX, y: ringFrame.midY)

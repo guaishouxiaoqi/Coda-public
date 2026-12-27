@@ -1873,8 +1873,12 @@ final class CodaIOSUITests: XCTestCase {
         XCTAssertEqual(ring.value as? String, "23%", "The ring must expose playback progress, not track details.")
         XCTAssertLessThan(abs(ring.frame.midX - app.frame.midX), 24,
                           "The progress ring should be horizontally centered around the hardware cutout.")
-        XCTAssertLessThan(ring.frame.minY, 100,
-                          "The progress ring should sit at the top of the screen around the Dynamic Island.")
+        XCTAssertGreaterThanOrEqual(ring.frame.minY, app.frame.minY,
+                                    "The progress ring must not extend above the screen.")
+        XCTAssertLessThan(ring.frame.maxY, app.frame.minY + 80,
+                          "The progress ring should surround the Dynamic Island at the top of the screen.")
+        XCTAssertGreaterThan(ring.frame.width, ring.frame.height * 2,
+                             "The ring must follow the horizontal island rather than a rotated capsule.")
         attachScreen("Foreground Dynamic Island progress ring inside Coda")
 
         let library = app.buttons["bottomTab.library"]
@@ -1884,10 +1888,16 @@ final class CodaIOSUITests: XCTestCase {
         XCTAssertTrue(settingsButton.waitForExistence(timeout: 10))
         settingsButton.tap()
 
-        let lyricsAndStage = app.buttons["歌词舞台、字体与分享"].firstMatch
+        let settingsForm = app.descendants(matching: .any)["settingsForm"].firstMatch
+        XCTAssertTrue(settingsForm.waitForExistence(timeout: 10), "The settings root must open.")
+        // SwiftUI combines the row title with its trailing state, e.g. “经典歌词”.
+        let lyricsAndStage = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "歌词舞台、字体与分享")
+        ).firstMatch
+        _ = lyricsAndStage.waitForExistence(timeout: 5)
         for _ in 0..<5 {
             if lyricsAndStage.exists && lyricsAndStage.isHittable { break }
-            app.swipeUp()
+            settingsForm.swipeUp()
         }
         XCTAssertTrue(lyricsAndStage.waitForExistence(timeout: 10))
         XCTAssertTrue(lyricsAndStage.isHittable, "The progress ring status page must be tappable.")

@@ -840,6 +840,8 @@ private struct DynamicIslandProgressRingStatusRow: View {
                 .font(.footnote)
                 .foregroundStyle(Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("仅在 Coda 前台播放时显示应用内进度环；不会启动 Live Activity。")
                 .accessibilityIdentifier("dynamicIslandProgressRingStatus")
 #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-codaUITest.progressRingPlayback") {

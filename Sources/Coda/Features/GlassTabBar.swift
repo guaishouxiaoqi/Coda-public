@@ -209,7 +209,7 @@ private struct MusicLibraryCircleTabButton: View {
             if isSelected {
                 onReselect(.library)
             } else {
-                withAnimation(settle) { selection = .library }
+                selection = .library
             }
         } label: {
             LibraryStackIcon()

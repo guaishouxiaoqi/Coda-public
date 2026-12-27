@@ -202,7 +202,8 @@ private struct DynamicIslandProgressRingOverlay: View {
         }
     }
 
-    /// iOS 26.5 exposes the Dynamic Island only through the private screen exclusion shape.
+    /// Uses the fixed hardware exclusion shape, not the variable, system-owned Now Playing expansion.
+    /// iOS doesn't expose a public API to read or change the system island's expanded/collapsed state.
     private func islandFrame(in geometry: GeometryProxy) -> (frame: CGRect?, diagnostic: String) {
         guard let scene = UIApplication.shared.connectedScenes
                 .compactMap({ $0 as? UIWindowScene })
@@ -248,8 +249,24 @@ private struct DynamicIslandProgressRingOverlay: View {
         guard localFrame.intersects(CGRect(origin: .zero, size: geometry.size)) else {
             return (nil, "geometry=outside-overlay frame=\(localFrame) overlay=\(geometry.size) origin=\(geometryOrigin)")
         }
-        return (localFrame, "geometry=ready frame=\(localFrame)")
+        let ringFrame = localFrame.insetBy(dx: -Self.padding, dy: -Self.padding)
+#if DEBUG
+        let diagnostic = "geometry=ready; cutoutFrame=\(Self.diagnosticFrame(localFrame)); ringFrame=\(Self.diagnosticFrame(ringFrame)); ringInset=\(Self.padding)"
+#else
+        let diagnostic = "geometry=ready"
+#endif
+        return (localFrame, diagnostic)
     }
+
+#if DEBUG
+    private static func diagnosticFrame(_ frame: CGRect) -> String {
+        String(
+            format: "%.2f|%.2f|%.2f|%.2f",
+            locale: Locale(identifier: "en_US_POSIX"),
+            frame.minX, frame.minY, frame.width, frame.height
+        )
+    }
+#endif
 }
 
 private struct IOSAmbientBackgroundLayer: View {

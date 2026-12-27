@@ -1869,8 +1869,45 @@ final class CodaIOSUITests: XCTestCase {
         let ring = app.descendants(matching: .any)["dynamicIslandProgressRingOverlay"].firstMatch
         XCTAssertTrue(ring.waitForExistence(timeout: 15),
                       "The foreground app should draw the progress ring around the iPhone 17 Pro Dynamic Island. Diagnostics: \(diagnostics.label)")
-        XCTAssertTrue(diagnostics.label.contains("geometry=ready"), diagnostics.label)
+        let geometryDiagnostics = diagnostics.label
+        XCTAssertTrue(geometryDiagnostics.contains("geometry=ready"), geometryDiagnostics)
         XCTAssertEqual(ring.value as? String, "23%", "The ring must expose playback progress, not track details.")
+        XCTAssertEqual(ring.label, "灵动岛播放进度", "The overlay must not expose track metadata.")
+
+        func diagnosticValue(_ key: String) -> String? {
+            let marker = "\(key)="
+            guard let range = geometryDiagnostics.range(of: marker) else { return nil }
+            return String(geometryDiagnostics[range.upperBound...].prefix { $0 != ";" })
+                .trimmingCharacters(in: .whitespaces)
+        }
+
+        func diagnosticFrame(_ key: String) throws -> CGRect {
+            let raw = try XCTUnwrap(diagnosticValue(key), "Missing \(key): \(geometryDiagnostics)")
+            let components = raw.split(separator: "|").compactMap { Double(String($0)) }
+            guard components.count == 4 else {
+                throw NSError(domain: "CodaProgressRingGeometry", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "Invalid \(key): \(raw)"])
+            }
+            return CGRect(x: CGFloat(components[0]), y: CGFloat(components[1]),
+                          width: CGFloat(components[2]), height: CGFloat(components[3]))
+        }
+
+        let cutoutFrame = try diagnosticFrame("cutoutFrame")
+        let reportedRingFrame = try diagnosticFrame("ringFrame")
+        let ringInsetValue = try XCTUnwrap(diagnosticValue("ringInset"), geometryDiagnostics)
+        let ringInset = try XCTUnwrap(Double(ringInsetValue), "Invalid ring inset: \(ringInsetValue)")
+        let inset = CGFloat(ringInset)
+        let expectedRingFrame = cutoutFrame.insetBy(dx: -inset, dy: -inset)
+        XCTAssertEqual(ring.frame.minX, reportedRingFrame.minX, accuracy: 1,
+                       "The accessibility frame must match the overlay's reported geometry.")
+        XCTAssertEqual(ring.frame.minY, reportedRingFrame.minY, accuracy: 1)
+        XCTAssertEqual(ring.frame.width, reportedRingFrame.width, accuracy: 1)
+        XCTAssertEqual(ring.frame.height, reportedRingFrame.height, accuracy: 1)
+        XCTAssertEqual(ring.frame.minX, expectedRingFrame.minX, accuracy: 1,
+                       "The progress outline must be centered on the hardware exclusion bounds.")
+        XCTAssertEqual(ring.frame.minY, expectedRingFrame.minY, accuracy: 1)
+        XCTAssertEqual(ring.frame.width, expectedRingFrame.width, accuracy: 1)
+        XCTAssertEqual(ring.frame.height, expectedRingFrame.height, accuracy: 1)
         XCTAssertLessThan(abs(ring.frame.midX - app.frame.midX), 24,
                           "The progress ring should be horizontally centered around the hardware cutout.")
         XCTAssertGreaterThanOrEqual(ring.frame.minY, app.frame.minY,

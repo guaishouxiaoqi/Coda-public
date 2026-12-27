@@ -61,7 +61,7 @@ jobs:
           path: ${{ runner.temp }}/NavigationTests.xcresult
           if-no-files-found: ignore
           retention-days: 7
-      - name: Verify foreground app overlay ring on iPhone 17 Pro simulator
+      - name: Verify foreground ring geometry against hardware exclusion bounds on iPhone 17 Pro simulator
         run: |
           xcodebuild -workspace ios/CodaIOS.xcworkspace -scheme CodaIOS \
             -configuration Debug \
@@ -93,7 +93,7 @@ jobs:
       - name: Package unsigned IPA
         run: |
           VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/Info.plist")
-          test "$VERSION" = "0.1.21"
+          test "$VERSION" = "0.1.22"
           EXTENSION="$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/PlugIns/CodaLiveActivity.appex"
           test -d "$EXTENSION"
           test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXTENSION/Info.plist")" = "com.apple.widgetkit-extension"

@@ -149,6 +149,10 @@ private struct DynamicIslandProgressRingOverlay: View {
         return "eligibility=eligible"
     }
 
+    private var featureEnabledDiagnostic: String {
+        "featureEnabled=\(settings.dynamicIslandProgressRingEnabled ? "true" : "false")"
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let eligible = isEligible
@@ -177,13 +181,13 @@ private struct DynamicIslandProgressRingOverlay: View {
                     .accessibilityValue("\(Int(progressFraction * 100))%")
                 }
 #if DEBUG
-                Text("\(eligibilityDiagnostic); \(resolution.diagnostic)")
+                Text("\(featureEnabledDiagnostic); \(eligibilityDiagnostic); \(resolution.diagnostic)")
                     .font(.system(size: 1))
                     .foregroundStyle(.clear)
                     .frame(width: 1, height: 1, alignment: .topLeading)
                     .accessibilityElement(children: .ignore)
                     .accessibilityIdentifier("dynamicIslandProgressRingDiagnostics")
-                    .accessibilityLabel("\(eligibilityDiagnostic); \(resolution.diagnostic)")
+                    .accessibilityLabel("\(featureEnabledDiagnostic); \(eligibilityDiagnostic); \(resolution.diagnostic)")
 #endif
             }
         }

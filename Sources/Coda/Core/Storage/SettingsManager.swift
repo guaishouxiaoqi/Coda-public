@@ -2113,7 +2113,9 @@ final class SettingsManager: ObservableObject {
         #else
         dynamicIslandPullDownEnabled = defaults.object(forKey: Keys.dynamicIslandPullDownEnabled) as? Bool ?? false
         #endif
-        dynamicIslandProgressRingEnabled = defaults.object(forKey: Keys.dynamicIslandProgressRingEnabled) as? Bool ?? false
+        // Command-line overrides live in NSArgumentDomain as strings (for example `YES`).
+        // bool(forKey:) interprets those values correctly, unlike a direct `as? Bool` cast.
+        dynamicIslandProgressRingEnabled = defaults.bool(forKey: Keys.dynamicIslandProgressRingEnabled)
         listeningStatsEnabled = defaults.object(forKey: Keys.listeningStatsEnabled) as? Bool ?? true
         compactFeaturedCards = defaults.object(forKey: Keys.compactFeaturedCards) as? Bool ?? false
         featuredCardOrder = defaults.stringArray(forKey: Keys.featuredCardOrder) ?? []

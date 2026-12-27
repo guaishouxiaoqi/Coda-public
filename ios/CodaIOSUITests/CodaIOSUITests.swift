@@ -1860,10 +1860,16 @@ final class CodaIOSUITests: XCTestCase {
         let diagnostics = app.descendants(matching: .any)["dynamicIslandProgressRingDiagnostics"].firstMatch
         XCTAssertTrue(diagnostics.waitForExistence(timeout: 15),
                       "Debug overlay diagnostics should be present for the simulator fixture.")
-        print("[Progress ring] \(diagnostics.label)")
+        let initialDiagnostics = diagnostics.label
+        print("[Progress ring] \(initialDiagnostics)")
+        XCTAssertTrue(initialDiagnostics.contains("featureEnabled=true"),
+                      "The setting must be ON before checking cutout geometry. Diagnostics: \(initialDiagnostics)")
+        XCTAssertFalse(initialDiagnostics.contains("eligibility=featureDisabled"),
+                       "The foreground fixture must pass the setting gate before geometry is evaluated.")
         let ring = app.descendants(matching: .any)["dynamicIslandProgressRingOverlay"].firstMatch
         XCTAssertTrue(ring.waitForExistence(timeout: 15),
                       "The foreground app should draw the progress ring around the iPhone 17 Pro Dynamic Island. Diagnostics: \(diagnostics.label)")
+        XCTAssertTrue(diagnostics.label.contains("geometry=ready"), diagnostics.label)
         XCTAssertEqual(ring.value as? String, "23%", "The ring must expose playback progress, not track details.")
         XCTAssertLessThan(abs(ring.frame.midX - app.frame.midX), 24,
                           "The progress ring should be horizontally centered around the hardware cutout.")
@@ -1936,6 +1942,10 @@ final class CodaIOSUITests: XCTestCase {
 
         app.launchArguments = baseArguments
         app.launch()
+        let noTrackDiagnostics = app.descendants(matching: .any)["dynamicIslandProgressRingDiagnostics"].firstMatch
+        XCTAssertTrue(noTrackDiagnostics.waitForExistence(timeout: 10))
+        XCTAssertTrue(noTrackDiagnostics.label.contains("featureEnabled=true"),
+                      "The no-track case must still have the setting enabled. Diagnostics: \(noTrackDiagnostics.label)")
         let withoutTrack = app.descendants(matching: .any)["dynamicIslandProgressRingOverlay"].firstMatch
         XCTAssertFalse(withoutTrack.waitForExistence(timeout: 3),
                        "The ring must stay hidden when playback has no current track.")
@@ -1946,6 +1956,10 @@ final class CodaIOSUITests: XCTestCase {
             "-codaUITest.progressRingPaused",
         ]
         app.launch()
+        let pausedDiagnostics = app.descendants(matching: .any)["dynamicIslandProgressRingDiagnostics"].firstMatch
+        XCTAssertTrue(pausedDiagnostics.waitForExistence(timeout: 10))
+        XCTAssertTrue(pausedDiagnostics.label.contains("featureEnabled=true"),
+                      "The paused case must still have the setting enabled. Diagnostics: \(pausedDiagnostics.label)")
         let whilePaused = app.descendants(matching: .any)["dynamicIslandProgressRingOverlay"].firstMatch
         XCTAssertFalse(whilePaused.waitForExistence(timeout: 3),
                        "The ring must stay hidden when a current track is paused.")

@@ -251,7 +251,8 @@ private struct DynamicIslandProgressRingOverlay: View {
         }
         let ringFrame = localFrame.insetBy(dx: -Self.padding, dy: -Self.padding)
 #if DEBUG
-        let diagnostic = "geometry=ready; cutoutFrame=\(Self.diagnosticFrame(localFrame)); ringFrame=\(Self.diagnosticFrame(ringFrame)); ringInset=\(Self.padding)"
+        let ringPaintFrame = ringFrame.insetBy(dx: -Self.lineWidth / 2, dy: -Self.lineWidth / 2)
+        let diagnostic = "geometry=ready; cutoutFrame=\(Self.diagnosticFrame(localFrame)); ringFrame=\(Self.diagnosticFrame(ringFrame)); ringPaintFrame=\(Self.diagnosticFrame(ringPaintFrame)); ringInset=\(Self.padding); strokeWidth=\(Self.lineWidth)"
 #else
         let diagnostic = "geometry=ready"
 #endif

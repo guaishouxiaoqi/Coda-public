@@ -1894,20 +1894,32 @@ final class CodaIOSUITests: XCTestCase {
 
         let cutoutFrame = try diagnosticFrame("cutoutFrame")
         let reportedRingFrame = try diagnosticFrame("ringFrame")
+        let reportedPaintFrame = try diagnosticFrame("ringPaintFrame")
         let ringInsetValue = try XCTUnwrap(diagnosticValue("ringInset"), geometryDiagnostics)
         let ringInset = try XCTUnwrap(Double(ringInsetValue), "Invalid ring inset: \(ringInsetValue)")
+        let strokeWidthValue = try XCTUnwrap(diagnosticValue("strokeWidth"), geometryDiagnostics)
+        let strokeWidth = try XCTUnwrap(Double(strokeWidthValue), "Invalid stroke width: \(strokeWidthValue)")
         let inset = CGFloat(ringInset)
+        let halfStroke = CGFloat(strokeWidth) / 2
         let expectedRingFrame = cutoutFrame.insetBy(dx: -inset, dy: -inset)
-        XCTAssertEqual(ring.frame.minX, reportedRingFrame.minX, accuracy: 1,
-                       "The accessibility frame must match the overlay's reported geometry.")
-        XCTAssertEqual(ring.frame.minY, reportedRingFrame.minY, accuracy: 1)
-        XCTAssertEqual(ring.frame.width, reportedRingFrame.width, accuracy: 1)
-        XCTAssertEqual(ring.frame.height, reportedRingFrame.height, accuracy: 1)
-        XCTAssertEqual(ring.frame.minX, expectedRingFrame.minX, accuracy: 1,
-                       "The progress outline must be centered on the hardware exclusion bounds.")
-        XCTAssertEqual(ring.frame.minY, expectedRingFrame.minY, accuracy: 1)
-        XCTAssertEqual(ring.frame.width, expectedRingFrame.width, accuracy: 1)
-        XCTAssertEqual(ring.frame.height, expectedRingFrame.height, accuracy: 1)
+        let expectedPaintFrame = expectedRingFrame.insetBy(dx: -halfStroke, dy: -halfStroke)
+        XCTAssertEqual(reportedRingFrame.minX, expectedRingFrame.minX, accuracy: 0.05)
+        XCTAssertEqual(reportedRingFrame.minY, expectedRingFrame.minY, accuracy: 0.05)
+        XCTAssertEqual(reportedRingFrame.width, expectedRingFrame.width, accuracy: 0.05)
+        XCTAssertEqual(reportedRingFrame.height, expectedRingFrame.height, accuracy: 0.05)
+        XCTAssertEqual(reportedPaintFrame.minX, expectedPaintFrame.minX, accuracy: 0.05)
+        XCTAssertEqual(reportedPaintFrame.minY, expectedPaintFrame.minY, accuracy: 0.05)
+        XCTAssertEqual(reportedPaintFrame.width, expectedPaintFrame.width, accuracy: 0.05)
+        XCTAssertEqual(reportedPaintFrame.height, expectedPaintFrame.height, accuracy: 0.05)
+        XCTAssertEqual(ring.frame.midX, expectedRingFrame.midX, accuracy: 0.5,
+                       "The drawn ring center must align horizontally with the hardware exclusion bounds.")
+        XCTAssertEqual(ring.frame.midY, expectedRingFrame.midY, accuracy: 0.5,
+                       "The drawn ring center must align vertically with the hardware exclusion bounds.")
+        XCTAssertEqual(ring.frame.minX, expectedPaintFrame.minX, accuracy: 0.5,
+                       "The accessibility bounds include the full stroked outline.")
+        XCTAssertEqual(ring.frame.minY, expectedPaintFrame.minY, accuracy: 0.5)
+        XCTAssertEqual(ring.frame.width, expectedPaintFrame.width, accuracy: 0.5)
+        XCTAssertEqual(ring.frame.height, expectedPaintFrame.height, accuracy: 0.5)
         XCTAssertLessThan(abs(ring.frame.midX - app.frame.midX), 24,
                           "The progress ring should be horizontally centered around the hardware cutout.")
         XCTAssertGreaterThanOrEqual(ring.frame.minY, app.frame.minY,

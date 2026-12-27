@@ -126,36 +126,65 @@ private struct DynamicIslandProgressRingOverlay: View {
         return min(max(playbackProgress / playbackDuration, 0), 1)
     }
 
-    private var isEligible: Bool {
+    private var eligibilityResult: CodaPlaybackProgressRingEligibility {
         CodaPlaybackProgressRingEligibility.evaluate(
             featureEnabled: settings.dynamicIslandProgressRingEnabled,
             hasTrack: player.currentTrack != nil || usesUITestPlayback,
             isPlaying: player.isPlaying || usesUITestPlayingState,
             isAppActive: scenePhase == .active
-        ).isEligible && playbackDuration.isFinite && playbackDuration > 0
+        )
+    }
+
+    private var isEligible: Bool {
+        eligibilityResult.isEligible && playbackDuration.isFinite && playbackDuration > 0
+    }
+
+    private var eligibilityDiagnostic: String {
+        guard eligibilityResult.isEligible else {
+            return "eligibility=\(eligibilityResult)"
+        }
+        guard playbackDuration.isFinite, playbackDuration > 0 else {
+            return "eligibility=invalid-duration"
+        }
+        return "eligibility=eligible"
     }
 
     var body: some View {
         GeometryReader { geometry in
-            if isEligible, let cutout = islandFrame(in: geometry) {
-                let ringFrame = cutout.insetBy(dx: -Self.padding, dy: -Self.padding)
-                ZStack {
-                    Capsule()
-                        .stroke(Color.white.opacity(0.20), lineWidth: Self.lineWidth)
-                    Capsule()
-                        .trim(from: 0, to: max(progressFraction, 0.004))
-                        .stroke(
-                            AngularGradient(gradient: Gradient(colors: Self.rainbow), center: .center),
-                            style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round)
-                        )
-                        .rotationEffect(.degrees(-90))
+            let eligible = isEligible
+            let resolution: (frame: CGRect?, diagnostic: String) = eligible
+                ? islandFrame(in: geometry)
+                : (nil, "geometry=skipped")
+            ZStack(alignment: .topLeading) {
+                if eligible, let cutout = resolution.frame {
+                    let ringFrame = cutout.insetBy(dx: -Self.padding, dy: -Self.padding)
+                    ZStack {
+                        Capsule()
+                            .stroke(Color.white.opacity(0.20), lineWidth: Self.lineWidth)
+                        Capsule()
+                            .trim(from: 0, to: max(progressFraction, 0.004))
+                            .stroke(
+                                AngularGradient(gradient: Gradient(colors: Self.rainbow), center: .center),
+                                style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round)
+                            )
+                            .rotationEffect(.degrees(-90))
+                    }
+                    .frame(width: ringFrame.width, height: ringFrame.height)
+                    .position(x: ringFrame.midX, y: ringFrame.midY)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityIdentifier("dynamicIslandProgressRingOverlay")
+                    .accessibilityLabel("灵动岛播放进度")
+                    .accessibilityValue("\(Int(progressFraction * 100))%")
                 }
-                .frame(width: ringFrame.width, height: ringFrame.height)
-                .position(x: ringFrame.midX, y: ringFrame.midY)
-                .accessibilityElement(children: .ignore)
-                .accessibilityIdentifier("dynamicIslandProgressRingOverlay")
-                .accessibilityLabel("灵动岛播放进度")
-                .accessibilityValue("\(Int(progressFraction * 100))%")
+#if DEBUG
+                Text("\(eligibilityDiagnostic); \(resolution.diagnostic)")
+                    .font(.system(size: 1))
+                    .foregroundStyle(.clear)
+                    .frame(width: 1, height: 1, alignment: .topLeading)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityIdentifier("dynamicIslandProgressRingDiagnostics")
+                    .accessibilityLabel("\(eligibilityDiagnostic); \(resolution.diagnostic)")
+#endif
             }
         }
         .ignoresSafeArea()
@@ -171,32 +200,52 @@ private struct DynamicIslandProgressRingOverlay: View {
     }
 
     /// iOS 26.5 exposes the Dynamic Island only through the private screen exclusion shape.
-    private func islandFrame(in geometry: GeometryProxy) -> CGRect? {
+    private func islandFrame(in geometry: GeometryProxy) -> (frame: CGRect?, diagnostic: String) {
         guard let scene = UIApplication.shared.connectedScenes
                 .compactMap({ $0 as? UIWindowScene })
                 .first(where: { $0.keyWindow != nil }),
-              let window = scene.keyWindow else { return nil }
+              let window = scene.keyWindow else { return (nil, "window=missing-key-window-scene") }
 
         let screen = scene.screen
         let exclusionSelector = NSSelectorFromString("_exclusionArea")
         let rectSelector = NSSelectorFromString("rect")
-        guard screen.responds(to: exclusionSelector),
-              let shape = screen.value(forKey: "_exclusionArea") as AnyObject?,
-              shape.responds(to: rectSelector),
-              let exclusionValue = shape.value(forKey: "rect") as? NSValue else { return nil }
+        guard screen.responds(to: exclusionSelector) else {
+            return (nil, "geometry=exclusion-selector-unavailable")
+        }
+        guard let shape = screen.value(forKey: "_exclusionArea") as AnyObject? else {
+            return (nil, "geometry=exclusion-area-nil")
+        }
+        guard shape.responds(to: rectSelector) else {
+            return (nil, "geometry=rect-selector-unavailable type=\(type(of: shape))")
+        }
+        guard let rawRect = shape.value(forKey: "rect") else {
+            return (nil, "geometry=rect-value-nil")
+        }
+        guard let exclusionValue = rawRect as? NSValue else {
+            return (nil, "geometry=rect-not-nsvalue type=\(type(of: rawRect))")
+        }
 
         let cutout = exclusionValue.cgRectValue
-        guard cutout.minY > 4,
-              cutout.width > cutout.height * 2,
-              cutout.height > 20, cutout.height < 50 else { return nil }
+        guard cutout.minY > 4 else { return (nil, "geometry=cutout-y-filter frame=\(cutout)") }
+        guard cutout.width > cutout.height * 2 else {
+            return (nil, "geometry=cutout-aspect-filter frame=\(cutout)")
+        }
+        guard cutout.height > 20, cutout.height < 50 else {
+            return (nil, "geometry=cutout-height-filter frame=\(cutout)")
+        }
         let portraitBounds = screen.fixedCoordinateSpace.bounds
-        guard cutout.width < 220,
-              abs(cutout.midX - portraitBounds.midX) < 24 else { return nil }
+        guard cutout.width < 220 else { return (nil, "geometry=cutout-width-filter frame=\(cutout)") }
+        guard abs(cutout.midX - portraitBounds.midX) < 24 else {
+            return (nil, "geometry=cutout-center-filter frame=\(cutout) bounds=\(portraitBounds)")
+        }
 
         let inWindow = window.convert(cutout, from: screen.fixedCoordinateSpace)
         let geometryOrigin = geometry.frame(in: .global).origin
         let localFrame = inWindow.offsetBy(dx: -geometryOrigin.x, dy: -geometryOrigin.y)
-        return localFrame.intersects(CGRect(origin: .zero, size: geometry.size)) ? localFrame : nil
+        guard localFrame.intersects(CGRect(origin: .zero, size: geometry.size)) else {
+            return (nil, "geometry=outside-overlay frame=\(localFrame) overlay=\(geometry.size) origin=\(geometryOrigin)")
+        }
+        return (localFrame, "geometry=ready frame=\(localFrame)")
     }
 }
 

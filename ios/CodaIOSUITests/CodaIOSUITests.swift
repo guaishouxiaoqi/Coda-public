@@ -1857,9 +1857,13 @@ final class CodaIOSUITests: XCTestCase {
         app.launch()
 
         // This Debug-only fixture validates drawing/geometry, not the audio engine itself.
+        let diagnostics = app.descendants(matching: .any)["dynamicIslandProgressRingDiagnostics"].firstMatch
+        XCTAssertTrue(diagnostics.waitForExistence(timeout: 15),
+                      "Debug overlay diagnostics should be present for the simulator fixture.")
+        print("[Progress ring] \(diagnostics.label)")
         let ring = app.descendants(matching: .any)["dynamicIslandProgressRingOverlay"].firstMatch
         XCTAssertTrue(ring.waitForExistence(timeout: 15),
-                      "The foreground app should draw the progress ring around the iPhone 17 Pro Dynamic Island.")
+                      "The foreground app should draw the progress ring around the iPhone 17 Pro Dynamic Island. Diagnostics: \(diagnostics.label)")
         XCTAssertEqual(ring.value as? String, "23%", "The ring must expose playback progress, not track details.")
         XCTAssertLessThan(abs(ring.frame.midX - app.frame.midX), 24,
                           "The progress ring should be horizontally centered around the hardware cutout.")

@@ -1090,6 +1090,14 @@ struct NowPlayingView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .onChange(of: contentPage) { page in
+            // The comments panel is restored from the persisted side panel
+            // when the player is presented again, but its store is only
+            // created on button tap or track change; create it here too so
+            // the restored panel does not render blank.
+            if page == .comments, let track = player.currentTrack,
+               iPadComments?.trackID != track.id {
+                iPadComments = SongCommentsStore(track: track)
+            }
             if !showsArtwork { portraitPageBehindArtwork = page }
         }
         .onAppear { portraitArtworkWasShown = showsArtwork }

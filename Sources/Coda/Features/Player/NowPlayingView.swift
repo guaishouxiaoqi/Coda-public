@@ -97,6 +97,18 @@ struct NowPlayingView: View {
     private enum IPadPanel: String { case lyrics, queue, comments }
     @State private var iPadPanel: IPadPanel = IPadPanel(rawValue: SettingsManager.shared.iPadLastSidePanelRaw) ?? .lyrics
     @State private var iPadComments: SongCommentsStore?
+    /// The current track's comments store, created lazily by every path that
+    /// can land on the comments panel (appear, page switch, track change).
+    /// The player is unmounted while closed, so a track change made from the
+    /// mini player never reaches the view: re-entry must rebuild the store
+    /// for whatever track is current then, not trust a stale one.
+    private func ensureCommentsStore() {
+        guard iPadPanel == .comments, playlistTrack == nil,
+              let track = player.currentTrack,
+              SongCommentsPanelPolicy.needsStore(existingTrackID: iPadComments?.trackID,
+                                                  currentTrackID: track.id) else { return }
+        iPadComments = SongCommentsStore(track: track)
+    }
     @State private var playlistTrack: Track?
     private enum ActionBarSheet: Identifiable {
         case lastSimilar
@@ -439,8 +451,11 @@ struct NowPlayingView: View {
         }
         .onChange(of: player.currentTrack?.id) { _ in
             if playlistTrack != nil { playlistTrack = player.currentTrack }
-            iPadComments = iPadPanel == .comments
-                ? player.currentTrack.map { SongCommentsStore(track: $0) } : nil
+            // Rebuild for the new track instead of keeping a stale store
+            // alive: a store left over from before the player was closed
+            // would never match the current track and renders blank.
+            iPadComments = nil
+            ensureCommentsStore()
         }
         #if os(macOS)
         .onExitCommand {
@@ -925,7 +940,13 @@ struct NowPlayingView: View {
                 if showsArtwork { registerPortraitControlsActivity() } else { restartPortraitControlsIdleTimer() }
             }
             .onChange(of: player.showNowPlaying) { shown in
-                if shown { registerPortraitControlsActivity() }
+                if shown {
+                    registerPortraitControlsActivity()
+                    // The player may have been unmounted while closed and
+                    // the track switched from the mini player; rebuild the
+                    // comments store for the current track on re-entry.
+                    ensureCommentsStore()
+                }
             }
             .onChange(of: iPadPanel) { _ in registerPortraitControlsActivity() }
             .onChange(of: playlistTrack?.id) { _ in registerPortraitControlsActivity() }
@@ -1090,17 +1111,18 @@ struct NowPlayingView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .onChange(of: contentPage) { page in
-            // The comments panel is restored from the persisted side panel
-            // when the player is presented again, but its store is only
-            // created on button tap or track change; create it here too so
-            // the restored panel does not render blank.
-            if page == .comments, let track = player.currentTrack,
-               iPadComments?.trackID != track.id {
-                iPadComments = SongCommentsStore(track: track)
-            }
+            // A panel switch creates the store for the current track.
+            ensureCommentsStore()
             if !showsArtwork { portraitPageBehindArtwork = page }
         }
-        .onAppear { portraitArtworkWasShown = showsArtwork }
+        .onAppear {
+            portraitArtworkWasShown = showsArtwork
+            // Re-entry lands directly on the restored comments panel
+            // (contentPage never changes, so the onChange above does not
+            // fire), and a track switched while the player was closed left
+            // any surviving store stale. Rebuild for the current track.
+            ensureCommentsStore()
+        }
         .onChange(of: showsArtwork) { expanded in
             portraitArtworkWasShown = expanded
             registerPortraitControlsActivity()
@@ -1656,11 +1678,9 @@ struct NowPlayingView: View {
 
         case .comments:
             iPadPanelButton("text.bubble", label: "歌曲评论", selected: iPadPanel == .comments && playlistTrack == nil) {
-                if let track = player.currentTrack, iPadComments?.trackID != track.id {
-                    iPadComments = SongCommentsStore(track: track)
-                }
                 iPadPanel = iPadPanel == .comments && playlistTrack == nil ? .lyrics : .comments
                 playlistTrack = nil
+                ensureCommentsStore()
             }
             .disabled(player.currentTrack == nil)
 

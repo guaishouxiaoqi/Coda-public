@@ -2009,4 +2009,3 @@ final class CodaIOSUITests: XCTestCase {
         searchTab.tap()
         XCTAssertTrue(searchField.waitForExistence(timeout: 10))
     }
-}

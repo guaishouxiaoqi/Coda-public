@@ -1954,14 +1954,6 @@ final class CodaIOSUITests: XCTestCase {
         app.terminate()
     }
 
-    @MainActor
-    private func attachScreen(_ name: String) {
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
-}
 
     @MainActor
     func testPhoneBottomNavigationRoutes() throws {
@@ -2009,3 +2001,4 @@ final class CodaIOSUITests: XCTestCase {
         searchTab.tap()
         XCTAssertTrue(searchField.waitForExistence(timeout: 10))
     }
+}

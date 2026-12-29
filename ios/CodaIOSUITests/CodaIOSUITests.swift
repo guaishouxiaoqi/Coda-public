@@ -1773,6 +1773,7 @@ final class CodaIOSUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
     }
+    @MainActor
     func testDynamicIslandProgressRingIsForegroundOnlyAndCreatesNoLiveActivity() throws {
         let app = XCUIApplication()
         app.launchArguments = [

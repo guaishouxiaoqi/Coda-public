@@ -1860,7 +1860,10 @@ final class CodaIOSUITests: XCTestCase {
                              "The ring must follow the horizontal island rather than a rotated capsule.")
         attachScreen("Foreground Dynamic Island progress ring inside Coda")
 
-        let library = app.buttons["bottomTab.library"]
+        // The default GlassTabBar library button carries no
+        // `bottomTab.library` identifier in this build (only the
+        // Apple Music integrated bar sets one); locate it by label.
+        let library = app.buttons["音乐库"].firstMatch
         XCTAssertTrue(library.waitForExistence(timeout: 15))
         library.tap()
         let settingsButton = app.buttons["设置"].firstMatch

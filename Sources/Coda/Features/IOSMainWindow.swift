@@ -1,5 +1,8 @@
 import Combine
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 #if os(iOS)
 @MainActor
@@ -51,6 +54,220 @@ private final class IOSRootChromeSettings: ObservableObject {
         s.$lowPowerMode.removeDuplicates().assign(to: &$lowPowerMode)
         s.$keepNowPlayingAwake.removeDuplicates().assign(to: &$keepNowPlayingAwake)
     }
+}
+
+private struct PlaybackActivityCleanup: ViewModifier {
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content
+            .task {
+                guard #available(iOS 16.1, *) else { return }
+                CodaPlaybackLiveActivityManager.shared.endAll()
+            }
+            .onChange(of: scenePhase) { phase in
+                guard phase != .active else { return }
+                Task { @MainActor in
+                    guard #available(iOS 16.1, *) else { return }
+                    CodaPlaybackLiveActivityManager.shared.endAll()
+                }
+            }
+    }
+}
+
+/// Draws the playback fraction in Coda's foreground UI; this view never requests an ActivityKit activity.
+@MainActor
+private struct DynamicIslandProgressRingOverlay: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var player = PlayerService.shared
+    @ObservedObject private var clock = PlayerService.shared.clock
+    @ObservedObject private var settings = SettingsManager.shared
+#if DEBUG
+    @State private var testPlaybackDidEnterBackground = false
+    private var usesUITestPlayback: Bool {
+        ProcessInfo.processInfo.arguments.contains("-codaUITest.progressRingPlayback")
+            && !testPlaybackDidEnterBackground
+    }
+    private var usesUITestPausedPlayback: Bool {
+        ProcessInfo.processInfo.arguments.contains("-codaUITest.progressRingPaused")
+    }
+    private var usesUITestPlayingState: Bool {
+        usesUITestPlayback && !usesUITestPausedPlayback
+    }
+#else
+    private var usesUITestPlayback: Bool { false }
+    private var usesUITestPlayingState: Bool { false }
+#endif
+
+    private static let lineWidth: CGFloat = 2.5
+    private static let padding: CGFloat = 3 + lineWidth / 2
+    private static let rainbow = [
+        Color.red, Color.orange, Color.yellow, Color.green,
+        Color.cyan, Color.blue, Color.purple, Color.pink, Color.red
+    ]
+
+    private var playbackDuration: TimeInterval {
+#if DEBUG
+        if usesUITestPlayback, player.currentTrack == nil { return 180 }
+#endif
+        return player.duration
+    }
+
+    private var playbackProgress: TimeInterval {
+#if DEBUG
+        if usesUITestPlayback, player.currentTrack == nil { return 42 }
+#endif
+        return clock.progress
+    }
+
+    private var progressFraction: Double {
+        guard playbackDuration.isFinite, playbackDuration > 0,
+              playbackProgress.isFinite else { return 0 }
+        return min(max(playbackProgress / playbackDuration, 0), 1)
+    }
+
+    private var eligibilityResult: CodaPlaybackProgressRingEligibility {
+        CodaPlaybackProgressRingEligibility.evaluate(
+            featureEnabled: settings.dynamicIslandProgressRingEnabled,
+            hasTrack: player.currentTrack != nil || usesUITestPlayback,
+            isPlaying: player.isPlaying || usesUITestPlayingState,
+            isAppActive: scenePhase == .active
+        )
+    }
+
+    private var isEligible: Bool {
+        eligibilityResult.isEligible && playbackDuration.isFinite && playbackDuration > 0
+    }
+
+    private var eligibilityDiagnostic: String {
+        guard eligibilityResult.isEligible else {
+            return "eligibility=\(eligibilityResult)"
+        }
+        guard playbackDuration.isFinite, playbackDuration > 0 else {
+            return "eligibility=invalid-duration"
+        }
+        return "eligibility=eligible"
+    }
+
+    private var featureEnabledDiagnostic: String {
+        "featureEnabled=\(settings.dynamicIslandProgressRingEnabled ? "true" : "false")"
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let eligible = isEligible
+            let resolution: (frame: CGRect?, diagnostic: String) = eligible
+                ? islandFrame(in: geometry)
+                : (nil, "geometry=skipped")
+            ZStack(alignment: .topLeading) {
+                if eligible, let cutout = resolution.frame {
+                    let ringFrame = cutout.insetBy(dx: -Self.padding, dy: -Self.padding)
+                    ZStack {
+                        Capsule()
+                            .stroke(Color.white.opacity(0.20), lineWidth: Self.lineWidth)
+                        Capsule()
+                            .trim(from: 0, to: max(progressFraction, 0.004))
+                            .stroke(
+                                AngularGradient(gradient: Gradient(colors: Self.rainbow), center: .center),
+                                style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round)
+                            )
+                    }
+                    .frame(width: ringFrame.width, height: ringFrame.height)
+                    .position(x: ringFrame.midX, y: ringFrame.midY)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityIdentifier("dynamicIslandProgressRingOverlay")
+                    .accessibilityLabel("灵动岛播放进度")
+                    .accessibilityValue("\(Int(progressFraction * 100))%")
+                }
+#if DEBUG
+                Text("\(featureEnabledDiagnostic); \(eligibilityDiagnostic); \(resolution.diagnostic)")
+                    .font(.system(size: 1))
+                    .foregroundStyle(.clear)
+                    .frame(width: 1, height: 1, alignment: .topLeading)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityIdentifier("dynamicIslandProgressRingDiagnostics")
+                    .accessibilityLabel("\(featureEnabledDiagnostic); \(eligibilityDiagnostic); \(resolution.diagnostic)")
+#endif
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .onChange(of: scenePhase) { phase in
+#if DEBUG
+            if phase != .active,
+               ProcessInfo.processInfo.arguments.contains("-codaUITest.progressRingPlayback") {
+                testPlaybackDidEnterBackground = true
+            }
+#endif
+        }
+    }
+
+    /// Uses the fixed hardware exclusion shape, not the variable, system-owned Now Playing expansion.
+    /// iOS doesn't expose a public API to read or change the system island's expanded/collapsed state.
+    private func islandFrame(in geometry: GeometryProxy) -> (frame: CGRect?, diagnostic: String) {
+        guard let scene = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.keyWindow != nil }),
+              let window = scene.keyWindow else { return (nil, "window=missing-key-window-scene") }
+
+        let screen = scene.screen
+        let exclusionSelector = NSSelectorFromString("_exclusionArea")
+        let rectSelector = NSSelectorFromString("rect")
+        guard screen.responds(to: exclusionSelector) else {
+            return (nil, "geometry=exclusion-selector-unavailable")
+        }
+        guard let shape = screen.value(forKey: "_exclusionArea") as AnyObject? else {
+            return (nil, "geometry=exclusion-area-nil")
+        }
+        guard shape.responds(to: rectSelector) else {
+            return (nil, "geometry=rect-selector-unavailable type=\(type(of: shape))")
+        }
+        guard let rawRect = shape.value(forKey: "rect") else {
+            return (nil, "geometry=rect-value-nil")
+        }
+        guard let exclusionValue = rawRect as? NSValue else {
+            return (nil, "geometry=rect-not-nsvalue type=\(type(of: rawRect))")
+        }
+
+        let cutout = exclusionValue.cgRectValue
+        guard cutout.minY > 4 else { return (nil, "geometry=cutout-y-filter frame=\(cutout)") }
+        guard cutout.width > cutout.height * 2 else {
+            return (nil, "geometry=cutout-aspect-filter frame=\(cutout)")
+        }
+        guard cutout.height > 20, cutout.height < 50 else {
+            return (nil, "geometry=cutout-height-filter frame=\(cutout)")
+        }
+        let portraitBounds = screen.fixedCoordinateSpace.bounds
+        guard cutout.width < 220 else { return (nil, "geometry=cutout-width-filter frame=\(cutout)") }
+        guard abs(cutout.midX - portraitBounds.midX) < 24 else {
+            return (nil, "geometry=cutout-center-filter frame=\(cutout) bounds=\(portraitBounds)")
+        }
+
+        let inWindow = window.convert(cutout, from: screen.fixedCoordinateSpace)
+        let geometryOrigin = geometry.frame(in: .global).origin
+        let localFrame = inWindow.offsetBy(dx: -geometryOrigin.x, dy: -geometryOrigin.y)
+        guard localFrame.intersects(CGRect(origin: .zero, size: geometry.size)) else {
+            return (nil, "geometry=outside-overlay frame=\(localFrame) overlay=\(geometry.size) origin=\(geometryOrigin)")
+        }
+        let ringFrame = localFrame.insetBy(dx: -Self.padding, dy: -Self.padding)
+#if DEBUG
+        let ringPaintFrame = ringFrame.insetBy(dx: -Self.lineWidth / 2, dy: -Self.lineWidth / 2)
+        let diagnostic = "geometry=ready; cutoutFrame=\(Self.diagnosticFrame(localFrame)); ringFrame=\(Self.diagnosticFrame(ringFrame)); ringPaintFrame=\(Self.diagnosticFrame(ringPaintFrame)); ringInset=\(Self.padding); strokeWidth=\(Self.lineWidth)"
+#else
+        let diagnostic = "geometry=ready"
+#endif
+        return (localFrame, diagnostic)
+    }
+
+#if DEBUG
+    private static func diagnosticFrame(_ frame: CGRect) -> String {
+        String(
+            format: "%.2f|%.2f|%.2f|%.2f",
+            locale: Locale(identifier: "en_US_POSIX"),
+            frame.minX, frame.minY, frame.width, frame.height
+        )
+    }
+#endif
 }
 
 private struct IOSAmbientBackgroundLayer: View {
@@ -915,7 +1132,7 @@ public struct IOSMainWindow: View {
     /// native 2-piece collapse when the user turns symmetric collapse off.
     /// `.safariCompact` always renders our Safari compact glass capsule across iOS 16–27.
     private var usesCustomBottomBar: Bool {
-        if activeBottomBarStyle == .safariCompact {
+        if activeBottomBarStyle == .safariCompact || activeBottomBarStyle == .appleMusicIntegrated {
             return true
         }
         if activeBottomBarStyle == .appleMusicCollapsible {
@@ -937,6 +1154,7 @@ public struct IOSMainWindow: View {
         case .native: return 0
         case .safariCompact: return 74
         case .appleMusicCollapsible: return usesCustomBottomBar ? 126 : 0
+        case .appleMusicIntegrated: return 126
         }
     }
 
@@ -1009,6 +1227,7 @@ public struct IOSMainWindow: View {
             .environment(\.openLogin, loginRouter.action { showLogin = true })
             .environment(\.openDestination, destinationRouter.action(openDestination))
             .modifier(PlaybackLifecycle())
+            .modifier(PlaybackActivityCleanup())
             .modifier(ReadingLayout())
             .modifier(PluginInterfaceHost())
             .modifier(PlayerChromeGate { ScreenAwake(enabled: !rootSettings.lowPowerMode && rootSettings.keepNowPlayingAwake && $0) })
@@ -1040,6 +1259,7 @@ public struct IOSMainWindow: View {
             .modifier(RemoteAnnouncementHost())
             .modifier(MusicVideoPresentationHost())
             .modifier(PlayerChromeTopOverlay(toasts: toasts))
+            .overlay { DynamicIslandProgressRingOverlay() }
             .modifier(CrashReportPromptModifier())
             .modifier(ListenTogetherHostModifier())
             .background(CustomBackgroundWindowHost(isPhoneLandscape: isPhoneLandscape))
@@ -1203,6 +1423,7 @@ public struct IOSMainWindow: View {
         .modifier(NowPlayingLoginPresenter())
         // The cover sits above the root overlay, so it shows toasts itself.
         .modifier(ToastOverlay())
+        .overlay { DynamicIslandProgressRingOverlay() }
     }
 
     @ViewBuilder
@@ -1231,7 +1452,7 @@ public struct IOSMainWindow: View {
         let shouldMinimizeOnScroll = activeBottomBarStyle == .appleMusicCollapsible
             && rootSettings.safariBarScrollCollapseEnabled
             && !isPhoneLandscape
-        let hidesNativeBar = isPhoneLandscape || activeBottomBarStyle == .safariCompact
+        let hidesNativeBar = isPhoneLandscape || activeBottomBarStyle == .safariCompact || activeBottomBarStyle == .appleMusicIntegrated
         return ZStack(alignment: .bottom) {
             iOS26TabView
                 .tabBarMinimizeBehavior(shouldMinimizeOnScroll ? .onScrollDown : .never)
@@ -1247,6 +1468,17 @@ public struct IOSMainWindow: View {
                 SafariCompactBottomBar(
                     selectedTab: tabSelection,
                     onReselect: popToRoot,
+                    transitionNamespace: nowPlayingTransition
+                )
+                .padding(.bottom, 6)
+            } else if activeBottomBarStyle == .appleMusicIntegrated {
+                AppleMusicIntegratedTabBar(
+                    selectedTab: tabSelection,
+                    onReselect: popToRoot,
+                    onOpenSearch: {
+                        searchPath = []
+                        exploreFocus = true
+                    },
                     transitionNamespace: nowPlayingTransition
                 )
                 .padding(.bottom, 6)
@@ -1309,6 +1541,17 @@ public struct IOSMainWindow: View {
                     SafariCompactBottomBar(
                         selectedTab: tabSelection,
                         onReselect: popToRoot,
+                        transitionNamespace: nowPlayingTransition
+                    )
+                    .padding(.bottom, 8)
+                } else if activeBottomBarStyle == .appleMusicIntegrated {
+                    AppleMusicIntegratedTabBar(
+                        selectedTab: tabSelection,
+                        onReselect: popToRoot,
+                        onOpenSearch: {
+                            searchPath = []
+                            exploreFocus = true
+                        },
                         transitionNamespace: nowPlayingTransition
                     )
                     .padding(.bottom, 8)

@@ -120,6 +120,11 @@ struct GlassTabBar: View {
                     Button {
                         if selection == item.tab {
                             onReselect(item.tab)
+                        } else if item.tab == .library {
+                            // Switching to the library page itself must not ride the
+                            // pill's outer spring: the page push already animates,
+                            // and double animation reads as switching lag (0.1.13).
+                            selection = item.tab
                         } else {
                             selection = item.tab
                         }
@@ -167,7 +172,11 @@ struct GlassTabBar: View {
             .onEnded { value in
                 guard isDragging, !items.isEmpty else { return }
                 let tab = items[index(for: value.location.x, cellW: cellW, count: count)].tab
-                withAnimation(settle) { selection = tab; dragX = nil; isDragging = false }
+                if tab == .library {
+                    selection = tab; dragX = nil; isDragging = false
+                } else {
+                    withAnimation(settle) { selection = tab; dragX = nil; isDragging = false }
+                }
             }
     }
 }

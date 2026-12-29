@@ -215,7 +215,8 @@ final class SafariBarScrollController: ObservableObject {
             guard let self else { return }
             let enabled = s.enhancedFeaturesEnabled
                 && s.safariBarScrollCollapseEnabled
-                && (s.iosBottomBarStyle == .safariCompact || s.iosBottomBarStyle == .appleMusicCollapsible)
+                && (s.iosBottomBarStyle == .safariCompact || s.iosBottomBarStyle == .appleMusicCollapsible
+                    || s.iosBottomBarStyle == .appleMusicIntegrated)
             self.isCollapseTrackingEnabled = enabled
             if !enabled && self.isCollapsed {
                 self.expand()

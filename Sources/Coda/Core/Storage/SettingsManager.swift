@@ -427,6 +427,7 @@ enum BluetoothDeviceClassifier {
 enum IOSBottomBarStyle: String, CaseIterable, Identifiable, Sendable {
     case native
     case appleMusicCollapsible
+    case appleMusicIntegrated
     case safariCompact
 
     var id: String { rawValue }
@@ -435,6 +436,7 @@ enum IOSBottomBarStyle: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .native: return "系统原生底栏"
         case .appleMusicCollapsible: return "Apple Music 滚动收缩底栏"
+        case .appleMusicIntegrated: return "Apple Music 一体式底栏（主页/广播/资料库/搜索）"
         case .safariCompact: return "Safari 极简胶囊底栏"
         }
     }
@@ -445,6 +447,8 @@ enum IOSBottomBarStyle: String, CaseIterable, Identifiable, Sendable {
             return "经典苹果原生底部导航与悬浮播放条（始终展开不收缩）"
         case .appleMusicCollapsible:
             return "向下滑动页面时底部导航自动收成单行液态玻璃形态（iOS 26 采用系统原生滚动收缩），上滑或轻触自动展开"
+        case .appleMusicIntegrated:
+            return "静止时一体式「主页 / 广播 / 资料库 / 搜索」四栏（搜索最右、迷你播放器在上方）；滚动时收成「左圆主页 / 中间播放胶囊 / 右圆搜索」，停滑或上滑恢复"
         case .safariCompact:
             return "左右圆形玻璃按钮（推荐 / 音乐库）+ 中央可滑动迷你播控胶囊（左右滑切歌、上滑进探索、下滑收缩）"
         }
@@ -578,6 +582,7 @@ final class SettingsManager: ObservableObject {
         static let lockScreenCoverLyricsMigratedV2 = "settings.lockScreenCoverLyricsMigratedV2"
         static let safariCompactBottomBar = "settings.safariCompactBottomBar"
         static let dynamicIslandPullDownEnabled = "settings.dynamicIslandPullDownEnabled"
+        static let dynamicIslandProgressRingEnabled = "settings.dynamicIslandProgressRingEnabled"
         static let listeningStatsEnabled = "settings.listeningStatsEnabled"
         static let compactFeaturedCards = "settings.compactFeaturedCards"
         static let featuredCardOrder = "settings.featuredCardOrder"
@@ -1606,6 +1611,21 @@ final class SettingsManager: ObservableObject {
     @Published var dynamicIslandPullDownEnabled: Bool {
         didSet { UserDefaults.standard.set(dynamicIslandPullDownEnabled, forKey: Keys.dynamicIslandPullDownEnabled) }
     }
+    @Published var dynamicIslandProgressRingEnabled: Bool {
+        didSet {
+            RunLog.setting("灵动岛进度圈", oldValue, dynamicIslandProgressRingEnabled)
+            UserDefaults.standard.set(dynamicIslandProgressRingEnabled, forKey: Keys.dynamicIslandProgressRingEnabled)
+            #if os(iOS)
+            if !dynamicIslandProgressRingEnabled {
+                Task { @MainActor in
+                    if #available(iOS 16.2, *) {
+                        CodaPlaybackLiveActivityManager.shared.endAll()
+                    }
+                }
+            }
+            #endif
+        }
+    }
 
     @Published var listeningStatsEnabled: Bool {
         didSet {
@@ -2235,6 +2255,9 @@ final class SettingsManager: ObservableObject {
         #else
         dynamicIslandPullDownEnabled = defaults.object(forKey: Keys.dynamicIslandPullDownEnabled) as? Bool ?? false
         #endif
+        // Command-line overrides live in NSArgumentDomain as strings (for example `YES`).
+        // bool(forKey:) interprets those values correctly, unlike a direct `as? Bool` cast.
+        dynamicIslandProgressRingEnabled = defaults.bool(forKey: Keys.dynamicIslandProgressRingEnabled)
         listeningStatsEnabled = defaults.object(forKey: Keys.listeningStatsEnabled) as? Bool ?? true
         compactFeaturedCards = defaults.object(forKey: Keys.compactFeaturedCards) as? Bool ?? false
         featuredCardOrder = defaults.stringArray(forKey: Keys.featuredCardOrder) ?? []

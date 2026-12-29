@@ -1773,4 +1773,240 @@ final class CodaIOSUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
     }
+    func testDynamicIslandProgressRingIsForegroundOnlyAndCreatesNoLiveActivity() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+            "-onboarding.completed", "YES",
+            "-disclaimer.acceptedVersion", "999",
+            "-settings.enhancedFeaturesEnabled", "YES",
+            "-settings.dynamicIslandProgressRingEnabled", "YES",
+            "-codaUITest.progressRingPlayback",
+        ]
+        app.launch()
+
+        // This Debug-only fixture validates drawing/geometry, not the audio engine itself.
+        let diagnostics = app.descendants(matching: .any)["dynamicIslandProgressRingDiagnostics"].firstMatch
+        XCTAssertTrue(diagnostics.waitForExistence(timeout: 15),
+                      "Debug overlay diagnostics should be present for the simulator fixture.")
+        let initialDiagnostics = diagnostics.label
+        print("[Progress ring] \(initialDiagnostics)")
+        XCTAssertTrue(initialDiagnostics.contains("featureEnabled=true"),
+                      "The setting must be ON before checking cutout geometry. Diagnostics: \(initialDiagnostics)")
+        XCTAssertFalse(initialDiagnostics.contains("eligibility=featureDisabled"),
+                       "The foreground fixture must pass the setting gate before geometry is evaluated.")
+        let ring = app.descendants(matching: .any)["dynamicIslandProgressRingOverlay"].firstMatch
+        XCTAssertTrue(ring.waitForExistence(timeout: 15),
+                      "The foreground app should draw the progress ring around the iPhone 17 Pro Dynamic Island. Diagnostics: \(diagnostics.label)")
+        let geometryDiagnostics = diagnostics.label
+        XCTAssertTrue(geometryDiagnostics.contains("geometry=ready"), geometryDiagnostics)
+        XCTAssertEqual(ring.value as? String, "23%", "The ring must expose playback progress, not track details.")
+        XCTAssertEqual(ring.label, "灵动岛播放进度", "The overlay must not expose track metadata.")
+
+        func diagnosticValue(_ key: String) -> String? {
+            let marker = "\(key)="
+            guard let range = geometryDiagnostics.range(of: marker) else { return nil }
+            return String(geometryDiagnostics[range.upperBound...].prefix { $0 != ";" })
+                .trimmingCharacters(in: .whitespaces)
+        }
+
+        func diagnosticFrame(_ key: String) throws -> CGRect {
+            let raw = try XCTUnwrap(diagnosticValue(key), "Missing \(key): \(geometryDiagnostics)")
+            let components = raw.split(separator: "|").compactMap { Double(String($0)) }
+            guard components.count == 4 else {
+                throw NSError(domain: "CodaProgressRingGeometry", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "Invalid \(key): \(raw)"])
+            }
+            return CGRect(x: CGFloat(components[0]), y: CGFloat(components[1]),
+                          width: CGFloat(components[2]), height: CGFloat(components[3]))
+        }
+
+        let cutoutFrame = try diagnosticFrame("cutoutFrame")
+        let reportedRingFrame = try diagnosticFrame("ringFrame")
+        let reportedPaintFrame = try diagnosticFrame("ringPaintFrame")
+        let ringInsetValue = try XCTUnwrap(diagnosticValue("ringInset"), geometryDiagnostics)
+        let ringInset = try XCTUnwrap(Double(ringInsetValue), "Invalid ring inset: \(ringInsetValue)")
+        let strokeWidthValue = try XCTUnwrap(diagnosticValue("strokeWidth"), geometryDiagnostics)
+        let strokeWidth = try XCTUnwrap(Double(strokeWidthValue), "Invalid stroke width: \(strokeWidthValue)")
+        let inset = CGFloat(ringInset)
+        let halfStroke = CGFloat(strokeWidth) / 2
+        let expectedRingFrame = cutoutFrame.insetBy(dx: -inset, dy: -inset)
+        let expectedPaintFrame = expectedRingFrame.insetBy(dx: -halfStroke, dy: -halfStroke)
+        XCTAssertEqual(reportedRingFrame.minX, expectedRingFrame.minX, accuracy: 0.05)
+        XCTAssertEqual(reportedRingFrame.minY, expectedRingFrame.minY, accuracy: 0.05)
+        XCTAssertEqual(reportedRingFrame.width, expectedRingFrame.width, accuracy: 0.05)
+        XCTAssertEqual(reportedRingFrame.height, expectedRingFrame.height, accuracy: 0.05)
+        XCTAssertEqual(reportedPaintFrame.minX, expectedPaintFrame.minX, accuracy: 0.05)
+        XCTAssertEqual(reportedPaintFrame.minY, expectedPaintFrame.minY, accuracy: 0.05)
+        XCTAssertEqual(reportedPaintFrame.width, expectedPaintFrame.width, accuracy: 0.05)
+        XCTAssertEqual(reportedPaintFrame.height, expectedPaintFrame.height, accuracy: 0.05)
+        XCTAssertEqual(ring.frame.midX, expectedRingFrame.midX, accuracy: 0.5,
+                       "The drawn ring center must align horizontally with the hardware exclusion bounds.")
+        XCTAssertEqual(ring.frame.midY, expectedRingFrame.midY, accuracy: 0.5,
+                       "The drawn ring center must align vertically with the hardware exclusion bounds.")
+        XCTAssertEqual(ring.frame.minX, expectedPaintFrame.minX, accuracy: 0.5,
+                       "The accessibility bounds include the full stroked outline.")
+        XCTAssertEqual(ring.frame.minY, expectedPaintFrame.minY, accuracy: 0.5)
+        XCTAssertEqual(ring.frame.width, expectedPaintFrame.width, accuracy: 0.5)
+        XCTAssertEqual(ring.frame.height, expectedPaintFrame.height, accuracy: 0.5)
+        XCTAssertLessThan(abs(ring.frame.midX - app.frame.midX), 24,
+                          "The progress ring should be horizontally centered around the hardware cutout.")
+        XCTAssertGreaterThanOrEqual(ring.frame.minY, app.frame.minY,
+                                    "The progress ring must not extend above the screen.")
+        XCTAssertLessThan(ring.frame.maxY, app.frame.minY + 80,
+                          "The progress ring should surround the Dynamic Island at the top of the screen.")
+        XCTAssertGreaterThan(ring.frame.width, ring.frame.height * 2,
+                             "The ring must follow the horizontal island rather than a rotated capsule.")
+        attachScreen("Foreground Dynamic Island progress ring inside Coda")
+
+        let library = app.buttons["bottomTab.library"]
+        XCTAssertTrue(library.waitForExistence(timeout: 15))
+        library.tap()
+        let settingsButton = app.buttons["设置"].firstMatch
+        XCTAssertTrue(settingsButton.waitForExistence(timeout: 10))
+        settingsButton.tap()
+
+        let settingsForm = app.descendants(matching: .any)["settingsForm"].firstMatch
+        XCTAssertTrue(settingsForm.waitForExistence(timeout: 10), "The settings root must open.")
+        // SwiftUI combines the row title with its trailing state, e.g. “经典歌词”.
+        let lyricsAndStage = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "歌词舞台、字体与分享")
+        ).firstMatch
+        _ = lyricsAndStage.waitForExistence(timeout: 5)
+        for _ in 0..<5 {
+            if lyricsAndStage.exists && lyricsAndStage.isHittable { break }
+            settingsForm.swipeUp()
+        }
+        XCTAssertTrue(lyricsAndStage.waitForExistence(timeout: 10))
+        XCTAssertTrue(lyricsAndStage.isHittable, "The progress ring status page must be tappable.")
+        lyricsAndStage.tap()
+
+        let status = app.descendants(matching: .any)["dynamicIslandProgressRingStatus"].firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertTrue(status.label.contains("不会启动 Live Activity"), status.label)
+
+        let activityCount = app.descendants(matching: .any)["dynamicIslandProgressRingActivityCount"].firstMatch
+        XCTAssertTrue(activityCount.waitForExistence(timeout: 10))
+        let noForegroundActivity = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "当前 ActivityKit 活动数：0"),
+            object: activityCount
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [noForegroundActivity], timeout: 10), .completed,
+                       "The in-app ring must not create a foreground Live Activity.")
+        attachScreen("No ActivityKit activity while foreground ring is visible")
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5),
+                      "Coda must enter the background before verifying the ring is hidden.")
+        attachScreen("SpringBoard with no background Dynamic Island activity")
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+
+        let ringHidden = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: ring
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [ringHidden], timeout: 10), .completed,
+                       "The app overlay ring must disappear when Coda returns without active playback.")
+        let noBackgroundActivity = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "当前 ActivityKit 活动数：0"),
+            object: activityCount
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [noBackgroundActivity], timeout: 10), .completed,
+                       "No ActivityKit activity may remain after Coda entered the background.")
+        attachScreen("Ring hidden and no Live Activity after background return")
+    }
+
+    @MainActor
+    func testDynamicIslandProgressRingStaysHiddenWithoutTrackOrWhilePaused() {
+        let app = XCUIApplication()
+        let baseArguments = [
+            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+            "-onboarding.completed", "YES",
+            "-disclaimer.acceptedVersion", "999",
+            "-settings.enhancedFeaturesEnabled", "YES",
+            "-settings.dynamicIslandProgressRingEnabled", "YES",
+        ]
+
+        app.launchArguments = baseArguments
+        app.launch()
+        let noTrackDiagnostics = app.descendants(matching: .any)["dynamicIslandProgressRingDiagnostics"].firstMatch
+        XCTAssertTrue(noTrackDiagnostics.waitForExistence(timeout: 10))
+        XCTAssertTrue(noTrackDiagnostics.label.contains("featureEnabled=true"),
+                      "The no-track case must still have the setting enabled. Diagnostics: \(noTrackDiagnostics.label)")
+        let withoutTrack = app.descendants(matching: .any)["dynamicIslandProgressRingOverlay"].firstMatch
+        XCTAssertFalse(withoutTrack.waitForExistence(timeout: 3),
+                       "The ring must stay hidden when playback has no current track.")
+        app.terminate()
+
+        app.launchArguments = baseArguments + [
+            "-codaUITest.progressRingPlayback",
+            "-codaUITest.progressRingPaused",
+        ]
+        app.launch()
+        let pausedDiagnostics = app.descendants(matching: .any)["dynamicIslandProgressRingDiagnostics"].firstMatch
+        XCTAssertTrue(pausedDiagnostics.waitForExistence(timeout: 10))
+        XCTAssertTrue(pausedDiagnostics.label.contains("featureEnabled=true"),
+                      "The paused case must still have the setting enabled. Diagnostics: \(pausedDiagnostics.label)")
+        let whilePaused = app.descendants(matching: .any)["dynamicIslandProgressRingOverlay"].firstMatch
+        XCTAssertFalse(whilePaused.waitForExistence(timeout: 3),
+                       "The ring must stay hidden when a current track is paused.")
+        app.terminate()
+    }
+
+    @MainActor
+    private func attachScreen(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}
+
+    @MainActor
+    func testPhoneBottomNavigationRoutes() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+            "-onboarding.completed", "YES",
+            "-disclaimer.acceptedVersion", "999",
+        ]
+        let originalOrientation = XCUIDevice.shared.orientation
+        defer { XCUIDevice.shared.orientation = originalOrientation }
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        func waitForHittable(_ element: XCUIElement, _ message: String) {
+            let expectation = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "isHittable == true"), object: element)
+            let result = XCTWaiter.wait(for: [expectation], timeout: 12)
+            guard result == .completed else {
+                print("[Navigation UI] label=\(element.label) exists=\(element.exists) hittable=\(element.isHittable) frame=\(element.frame)")
+                print(app.debugDescription)
+                let attachment = XCTAttachment(screenshot: app.screenshot())
+                attachment.name = "Navigation failure - \(element.label)"
+                attachment.lifetime = .keepAlways
+                self.add(attachment)
+                XCTFail(message)
+                return
+            }
+        }
+        let searchTab = app.buttons["探索"].firstMatch
+        let libraryTab = app.buttons["音乐库"].firstMatch
+        XCTAssertTrue(searchTab.waitForExistence(timeout: 20), "Explore/search tab must exist in the bottom bar.")
+        XCTAssertTrue(libraryTab.waitForExistence(timeout: 10), "Library tab must exist in the bottom bar.")
+        waitForHittable(searchTab, "Explore/search tab must be tappable.")
+        searchTab.tap()
+        let searchField = app.textFields["搜索歌曲、歌手、专辑、歌单"].firstMatch
+        XCTAssertTrue(searchField.waitForExistence(timeout: 10), "Tapping 探索 must open the search page.")
+        waitForHittable(searchField, "Search field must become hittable.")
+        let browseCard = app.descendants(matching: .any)["searchBrowseCategory-流行"].firstMatch
+        XCTAssertTrue(browseCard.waitForExistence(timeout: 10), "Apple Music-style browse category cards must show in the empty search state.")
+        waitForHittable(libraryTab, "Library tab must be tappable.")
+        libraryTab.tap()
+        let libraryTitle = app.descendants(matching: .staticText)["音乐库"].firstMatch
+        XCTAssertTrue(libraryTitle.waitForExistence(timeout: 10), "Library tab must open the library page.")
+        waitForHittable(searchTab, "Navigation must return from Library to Explore/search.")
+        searchTab.tap()
+        XCTAssertTrue(searchField.waitForExistence(timeout: 10))
+    }
 }

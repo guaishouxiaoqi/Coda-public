@@ -1968,6 +1968,13 @@ final class CodaIOSUITests: XCTestCase {
         defer { XCUIDevice.shared.orientation = originalOrientation }
         XCUIDevice.shared.orientation = .portrait
         app.launch()
+        // Dismiss the remote announcement sheet if it appeared on launch;
+        // it covers the bottom bar and would block tab taps.
+        let gotItBtn = app.buttons["我知道了"].firstMatch
+        if gotItBtn.waitForExistence(timeout: 3) {
+            gotItBtn.tap()
+            sleep(1)
+        }
         func waitForHittable(_ element: XCUIElement, _ message: String) {
             let expectation = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "isHittable == true"), object: element)

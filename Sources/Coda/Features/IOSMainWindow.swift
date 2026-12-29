@@ -62,14 +62,12 @@ private struct PlaybackActivityCleanup: ViewModifier {
     func body(content: Content) -> some View {
         content
             .task {
-                guard #available(iOS 16.1, *) else { return }
-                CodaPlaybackLiveActivityManager.shared.endAll()
+                PlaybackLiveActivityCleanup.endAllNow()
             }
             .onChange(of: scenePhase) { phase in
                 guard phase != .active else { return }
                 Task { @MainActor in
-                    guard #available(iOS 16.1, *) else { return }
-                    CodaPlaybackLiveActivityManager.shared.endAll()
+                    PlaybackLiveActivityCleanup.endAllNow()
                 }
             }
     }

@@ -39,6 +39,11 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
             // Deliberately no Live Activity snapshot wiring: this build keeps
             // playback progress foreground-only (the Dynamic Island ring) and
             // never requests a background/lock-screen activity.
+#if canImport(ActivityKit)
+            if #available(iOS 16.2, *) {
+                PlaybackLiveActivityCleanupRegistration.install()
+            }
+#endif
             WidgetSyncBridge.shared.start()
         }
         return true
@@ -62,8 +67,30 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
     }
 }
 
-// Playback Live Activity cleanup lives in CodaCore
-// (`CodaPlaybackLiveActivityCleanup.swift`); no activity is ever requested.
+// Playback Live Activity cleanup: the CodaCore hook
+// (`PlaybackLiveActivityCleanup`) is invoked from CodaCore callers, and
+// this app-target registration performs the actual enumeration. The
+// attributes type is compiled into this target from `ios/Shared/`, so it
+// is visible here but not in CodaCore. No activity is ever requested.
+#if canImport(ActivityKit)
+import ActivityKit
+
+@available(iOS 16.2, *)
+@MainActor
+private enum PlaybackLiveActivityCleanupRegistration {
+    static func install() {
+        PlaybackLiveActivityCleanup.onCleanupRequested = {
+            let existing = Activity<CodaPlaybackActivityAttributes>.activities
+            guard !existing.isEmpty else { return }
+            Task {
+                for activity in existing {
+                    await activity.end(nil, dismissalPolicy: .immediate)
+                }
+            }
+        }
+    }
+}
+#endif
 
 // MARK: - CarPlay
 

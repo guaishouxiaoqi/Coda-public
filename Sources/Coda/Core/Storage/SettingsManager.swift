@@ -1618,9 +1618,7 @@ final class SettingsManager: ObservableObject {
             #if os(iOS)
             if !dynamicIslandProgressRingEnabled {
                 Task { @MainActor in
-                    if #available(iOS 16.2, *) {
-                        CodaPlaybackLiveActivityManager.shared.endAll()
-                    }
+                    PlaybackLiveActivityCleanup.endAllNow()
                 }
             }
             #endif

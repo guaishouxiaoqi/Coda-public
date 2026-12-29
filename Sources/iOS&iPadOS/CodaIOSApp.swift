@@ -62,29 +62,8 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
     }
 }
 
-// MARK: - Lock Screen Live Activity cleanup (no activity is ever requested in this build)
-
-#if canImport(ActivityKit)
-import ActivityKit
-
-@available(iOS 16.2, *)
-@MainActor
-final class CodaPlaybackLiveActivityManager {
-    static let shared = CodaPlaybackLiveActivityManager()
-    private init() {}
-
-    /// Ends any activity left over from an older build; never creates one.
-    func endAll() {
-        let existing = Activity<CodaPlaybackActivityAttributes>.activities
-        guard !existing.isEmpty else { return }
-        Task {
-            for activity in existing {
-                await activity.end(nil, dismissalPolicy: .immediate)
-            }
-        }
-    }
-}
-#endif
+// Playback Live Activity cleanup lives in CodaCore
+// (`CodaPlaybackLiveActivityCleanup.swift`); no activity is ever requested.
 
 // MARK: - CarPlay
 

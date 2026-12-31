@@ -1872,22 +1872,31 @@ final class CodaIOSUITests: XCTestCase {
 
         let settingsForm = app.descendants(matching: .any)["settingsForm"].firstMatch
         XCTAssertTrue(settingsForm.waitForExistence(timeout: 10), "The settings root must open.")
-        // v1.6.0 enhanced settings root lists the page as “歌词与舞台” with
-        // the trailing state appended (e.g. “歌词与舞台、经典歌词”); the
-        // .25-line title “歌词舞台、字体与分享” does not exist here.
-        let lyricsAndStage = app.buttons.matching(
-            NSPredicate(format: "label BEGINSWITH %@", "歌词与舞台")
+        // In v1.6.0, DynamicIslandProgressRingStatusRow lives inside
+        // GeneralSettingsPage (“通用、底栏与显示” -> “播放页与设备行为”),
+        // not in LyricsAndStageSettingsPage.
+        let generalPageLink = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "通用、底栏与显示")
         ).firstMatch
-        _ = lyricsAndStage.waitForExistence(timeout: 5)
+        _ = generalPageLink.waitForExistence(timeout: 5)
         for _ in 0..<5 {
-            if lyricsAndStage.exists && lyricsAndStage.isHittable { break }
+            if generalPageLink.exists && generalPageLink.isHittable { break }
             settingsForm.swipeUp()
         }
-        XCTAssertTrue(lyricsAndStage.waitForExistence(timeout: 10))
-        XCTAssertTrue(lyricsAndStage.isHittable, "The progress ring status page must be tappable.")
-        lyricsAndStage.tap()
+        XCTAssertTrue(generalPageLink.waitForExistence(timeout: 10))
+        XCTAssertTrue(generalPageLink.isHittable, "The general settings page link must be tappable.")
+        generalPageLink.tap()
+
+        let generalNavBar = app.navigationBars["通用、底栏与显示"].firstMatch
+        XCTAssertTrue(generalNavBar.waitForExistence(timeout: 10),
+                      "The general settings page must open before searching for the progress ring status row.")
 
         let status = app.descendants(matching: .any)["dynamicIslandProgressRingStatus"].firstMatch
+        _ = status.waitForExistence(timeout: 2)
+        for _ in 0..<12 {
+            if status.exists && status.isHittable { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(status.waitForExistence(timeout: 10))
         XCTAssertTrue(status.label.contains("不会启动 Live Activity"), status.label)
 

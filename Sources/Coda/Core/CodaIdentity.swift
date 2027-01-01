@@ -42,6 +42,8 @@ enum CodaIdentity {
     }
 
     static var releaseRepository: String {
-        Bundle.main.object(forInfoDictionaryKey: "CodaReleaseRepository") as? String ?? "Wow-CaiCai/Coda"
+        let raw = Bundle.main.object(forInfoDictionaryKey: "CodaReleaseRepository") as? String
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (trimmed?.isEmpty == false) ? trimmed! : "guaishouxiaoqi/Coda-public"
     }
 }

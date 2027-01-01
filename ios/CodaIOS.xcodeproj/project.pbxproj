@@ -434,7 +434,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.26;
+				MARKETING_VERSION = 0.1.27;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(CODA_BUNDLE_IDENTIFIER).widget";
 				PRODUCT_NAME = CodaWidget;
 				SDKROOT = iphoneos;
@@ -669,7 +669,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.26;
+				MARKETING_VERSION = 0.1.27;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(CODA_BUNDLE_IDENTIFIER).widget";
 				PRODUCT_NAME = CodaWidget;
 				SDKROOT = iphoneos;

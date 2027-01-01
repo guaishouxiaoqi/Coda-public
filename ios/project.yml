@@ -64,7 +64,7 @@ targets:
         INFOPLIST_FILE: CodaWidget/Info.plist
         CODE_SIGN_ENTITLEMENTS: CodaWidget/CodaWidget.entitlements
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
-        MARKETING_VERSION: 0.1.26
+        MARKETING_VERSION: 0.1.27
         CURRENT_PROJECT_VERSION: 19
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic

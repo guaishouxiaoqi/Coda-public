@@ -5,7 +5,9 @@ import Foundation
 enum ReleaseChecker {
     enum UpdateError: LocalizedError {
         case noRelease
-        var errorDescription: String? { "Coda 暂无已发布版本，请稍后再检查更新。" }
+        var errorDescription: String? {
+            "当前更新源（\(CodaIdentity.releaseRepository)）暂无已发布版本，请稍后再检查更新。"
+        }
     }
 
     struct Release {
@@ -20,8 +22,15 @@ enum ReleaseChecker {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
     }
 
+    static func latestURL(for repository: String = CodaIdentity.releaseRepository) -> URL {
+        let trimmed = repository.trimmingCharacters(in: .whitespacesAndNewlines)
+        let slug = trimmed.isEmpty ? "guaishouxiaoqi/Coda-public" : trimmed
+        return URL(string: "https://api.github.com/repos/\(slug)/releases/latest")
+            ?? URL(string: "https://api.github.com/repos/guaishouxiaoqi/Coda-public/releases/latest")!
+    }
+
     static func latest() async throws -> Release {
-        var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(CodaIdentity.releaseRepository)/releases/latest")!)
+        var request = URLRequest(url: latestURL())
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 15
         let (data, response) = try await URLSession.shared.data(for: request)

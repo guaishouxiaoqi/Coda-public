@@ -1113,8 +1113,27 @@ private struct LockScreenAndIslandSubpage: View {
                 .tint(Theme.accent)
                 .settingsFocusRow("lockScreenCoverLyrics", highlightedID: highlighted)
 
+                Toggle(isOn: $settings.dynamicIslandProgressRingEnabled) {
+                    settingsRowLabel(
+                        "灵动岛进度圈",
+                        "开启后仅在 Coda 前台播放时于灵动岛外绘制进度环；暂停、切到后台或关闭开关后隐藏，不创建后台或锁屏实时活动。仅支持带灵动岛的机型"
+                    )
+                }
+                .tint(Theme.accent)
+                .settingsFocusRow("dynamicIslandProgressRing", highlightedID: highlighted)
+
+                if settings.dynamicIslandProgressRingEnabled {
+                    if #available(iOS 16.2, *) {
+                        DynamicIslandProgressRingStatusRow()
+                    } else {
+                        Label("需要 iOS 16.2 或更新版本", systemImage: "info.circle")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 Toggle(isOn: $settings.lockScreenLiveActivityControlsEnabled) {
-                    settingsRowLabel("锁屏额外底部实时活动卡片", "默认关闭，保持灵动岛简洁且无锁屏底部黑条。")
+                    settingsRowLabel("锁屏额外底部实时活动卡片", "本构建已停用锁屏实时活动（仅保留前台进度环）；保持灵动岛简洁且无锁屏底部黑条。")
                 }
                 .tint(Theme.accent)
                 .settingsFocusRow("lockScreenLiveActivityControls", highlightedID: highlighted)

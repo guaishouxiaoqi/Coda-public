@@ -234,3 +234,16 @@ final class SongCommentsStore: ObservableObject {
         }
     }
 }
+
+/// Whether the comments panel must create a fresh store for the current
+/// track instead of reusing an existing one. Pure so every entry path
+/// (appear, page switch, track change, button tap) shares one rule and
+/// the closed-player track-change path stays covered by unit tests:
+/// a store left over from a previous presentation never matches the
+/// track switched to while the player was closed.
+enum SongCommentsPanelPolicy {
+    static func needsStore(existingTrackID: Int?, currentTrackID: Int?) -> Bool {
+        guard let currentTrackID else { return false }
+        return existingTrackID != currentTrackID
+    }
+}

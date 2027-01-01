@@ -1445,8 +1445,22 @@ private struct GeneralSettingsPage: View {
                     isOn: $settings.unifiedPlaybackControlsEnabled
                 )
                 settingsToggleRow(
+                    "灵动岛进度圈",
+                    detail: "开启后仅在 Coda 前台播放时于灵动岛外绘制进度环；暂停、切到后台或关闭开关后隐藏，不创建后台或锁屏实时活动。仅支持带灵动岛的机型",
+                    isOn: $settings.dynamicIslandProgressRingEnabled
+                )
+                if settings.dynamicIslandProgressRingEnabled {
+                    if #available(iOS 16.2, *) {
+                        DynamicIslandProgressRingStatusRow()
+                    } else {
+                        Label("需要 iOS 16.2 或更新版本", systemImage: "info.circle")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                settingsToggleRow(
                     "锁屏额外底部实时活动卡片",
-                    detail: "默认关闭，保持灵动岛为系统默认（封面 + 声波）且不在锁屏出现底部黑条。播放模式切换已直接接入上方原生透明播控栏。",
+                    detail: "本构建已停用锁屏实时活动（仅保留前台进度环），保持灵动岛为系统默认（封面 + 声波）且不在锁屏出现底部黑条。",
                     isOn: $settings.lockScreenLiveActivityControlsEnabled
                 )
                 settingsToggleRow("播放页常亮", detail: "停留在播放页时屏幕不会自动锁定", isOn: $settings.keepNowPlayingAwake)
@@ -2004,6 +2018,21 @@ struct BottomBarLyricColorPickerRow: View {
             )
         }
         .padding(.vertical, 4)
+    }
+}
+
+@available(iOS 16.2, *)
+struct DynamicIslandProgressRingStatusRow: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("仅在 Coda 前台播放时显示应用内进度环；不会启动 Live Activity。", systemImage: "info.circle")
+                .font(.footnote)
+                .foregroundStyle(Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("仅在 Coda 前台播放时显示应用内进度环；不会启动 Live Activity。")
+                .accessibilityIdentifier("dynamicIslandProgressRingStatus")
+        }
     }
 }
 #endif

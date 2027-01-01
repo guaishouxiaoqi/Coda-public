@@ -99,7 +99,7 @@ struct AboutSections: View {
             if let url = info.customIssuesURL ?? info.issuesURL {
                 AboutLinkRow(title: "问题反馈", systemImage: "exclamationmark.bubble", detail: AppAboutInfo.displayAddress(url), url: url)
             }
-            if let url = info.customReleasesURL ?? info.releasesURL {
+            if let url = info.releasesURL {
                 AboutLinkRow(title: "版本发布", systemImage: "shippingbox", detail: AppAboutInfo.displayAddress(url), url: url)
             }
 
@@ -156,7 +156,31 @@ struct AboutSections: View {
 }
 
 private struct AboutUpdateRows: View {
+    #if os(iOS)
+    @EnvironmentObject private var settings: SettingsManager
+    #endif
+
     var body: some View {
+        #if os(iOS)
+        Toggle(isOn: $settings.autoCheckUpdates) {
+            VStack(alignment: .leading, spacing: 2) {
+                Label("启动时自动检查更新", systemImage: "clock.arrow.circlepath")
+                Text("更新源：\(CodaIdentity.releaseRepository)")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .tint(Theme.accent)
+
+        Button {
+            IOSUpdater.shared.check(interactive: true)
+        } label: {
+            Label("检查更新", systemImage: "arrow.triangle.2.circlepath")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        #else
         HStack(spacing: 10) {
             Label("官方更新提示已关闭", systemImage: "checkmark.shield")
             Spacer()
@@ -164,6 +188,7 @@ private struct AboutUpdateRows: View {
                 .font(Theme.Typography.caption)
                 .foregroundStyle(.secondary)
         }
+        #endif
     }
 }
 

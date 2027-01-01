@@ -654,6 +654,7 @@ final class SettingsManager: ObservableObject {
         static let lockScreenCoverLyricsMigratedV2 = "settings.lockScreenCoverLyricsMigratedV2"
         static let safariCompactBottomBar = "settings.safariCompactBottomBar"
         static let dynamicIslandPullDownEnabled = "settings.dynamicIslandPullDownEnabled"
+        static let dynamicIslandProgressRingEnabled = "settings.dynamicIslandProgressRingEnabled"
         static let listeningStatsEnabled = "settings.listeningStatsEnabled"
         static let platformCloudSyncEnabled = "settings.platformCloudSyncEnabled"
         static let tapArtworkToToggleLyrics = "settings.tapArtworkToToggleLyrics"
@@ -2098,6 +2099,19 @@ final class SettingsManager: ObservableObject {
     @Published var dynamicIslandPullDownEnabled: Bool {
         didSet { UserDefaults.standard.set(dynamicIslandPullDownEnabled, forKey: Keys.dynamicIslandPullDownEnabled) }
     }
+    @Published var dynamicIslandProgressRingEnabled: Bool {
+        didSet {
+            RunLog.setting("灵动岛进度圈", oldValue, dynamicIslandProgressRingEnabled)
+            UserDefaults.standard.set(dynamicIslandProgressRingEnabled, forKey: Keys.dynamicIslandProgressRingEnabled)
+            #if os(iOS)
+            if !dynamicIslandProgressRingEnabled {
+                Task { @MainActor in
+                    PlaybackLiveActivityCleanup.endAllNow()
+                }
+            }
+            #endif
+        }
+    }
 
     @Published var listeningStatsEnabled: Bool {
         didSet {
@@ -2779,7 +2793,7 @@ final class SettingsManager: ObservableObject {
         if let rawStyle = defaults.string(forKey: Keys.iosBottomBarStyle) {
             if let parsedStyle = IOSBottomBarStyle(rawValue: rawStyle) {
                 iosBottomBarStyle = parsedStyle
-            } else if rawStyle == "heartbeatExpandable" {
+            } else if rawStyle == "heartbeatExpandable" || rawStyle == "appleMusicIntegrated" {
                 iosBottomBarStyle = .appleMusicCollapsible
                 defaults.set(IOSBottomBarStyle.appleMusicCollapsible.rawValue, forKey: Keys.iosBottomBarStyle)
             } else {
@@ -2793,6 +2807,9 @@ final class SettingsManager: ObservableObject {
         #else
         dynamicIslandPullDownEnabled = defaults.object(forKey: Keys.dynamicIslandPullDownEnabled) as? Bool ?? false
         #endif
+        // Command-line overrides live in NSArgumentDomain as strings (for example `YES`).
+        // bool(forKey:) interprets those values correctly, unlike a direct `as? Bool` cast.
+        dynamicIslandProgressRingEnabled = defaults.bool(forKey: Keys.dynamicIslandProgressRingEnabled)
         listeningStatsEnabled = defaults.object(forKey: Keys.listeningStatsEnabled) as? Bool ?? true
         compactFeaturedCards = defaults.object(forKey: Keys.compactFeaturedCards) as? Bool ?? false
         featuredCardOrder = defaults.stringArray(forKey: Keys.featuredCardOrder) ?? []

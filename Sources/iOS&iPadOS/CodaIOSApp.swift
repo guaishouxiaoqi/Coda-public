@@ -42,11 +42,12 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
             PerformanceMonitor.shared.start()
             ShakeOrientationController.shared.activate()
             FoliaExternalDisplayController.shared.activate()
+            // Deliberately no Live Activity snapshot wiring: this build keeps
+            // playback progress foreground-only (the Dynamic Island ring) and
+            // never requests a background/lock-screen activity.
             #if canImport(ActivityKit)
             if #available(iOS 16.2, *) {
-                WidgetSyncBridge.shared.onLiveActivitySnapshot = { snapshot in
-                    CodaPlaybackLiveActivityManager.shared.apply(snapshot)
-                }
+                PlaybackLiveActivityCleanupRegistration.install()
             }
             #endif
             WidgetSyncBridge.shared.start()
@@ -80,72 +81,25 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
     }
 }
 
-// MARK: - Lock Screen Live Activity Manager (Interactive Mode / Shuffle / Playlist / Like)
-
+// Playback Live Activity cleanup: the CodaCore hook
+// (`PlaybackLiveActivityCleanup`) is invoked from CodaCore callers, and
+// this app-target registration performs the actual enumeration. The
+// attributes type is compiled into this target from `ios/Shared/`, so it
+// is visible here but not in CodaCore. No activity is ever requested.
 #if canImport(ActivityKit)
 import ActivityKit
 
 @available(iOS 16.2, *)
 @MainActor
-final class CodaPlaybackLiveActivityManager {
-    static let shared = CodaPlaybackLiveActivityManager()
-    private var currentActivity: Activity<CodaPlaybackActivityAttributes>?
-
-    private init() {
-        currentActivity = Activity<CodaPlaybackActivityAttributes>.activities.first
-    }
-
-    func apply(_ snapshot: WidgetSyncBridge.LiveActivitySnapshot) {
-        let shouldShow = snapshot.isEnabled
-            && !snapshot.title.isEmpty
-            && snapshot.title != "暂无播放"
-            && ActivityAuthorizationInfo().areActivitiesEnabled
-
-        guard shouldShow else {
-            endAll()
-            return
-        }
-
-        let state = CodaPlaybackActivityAttributes.ContentState(
-            title: snapshot.title,
-            artist: snapshot.artist,
-            playlistTitle: snapshot.playlistTitle,
-            isPlaying: snapshot.isPlaying,
-            playbackModeRaw: snapshot.playbackModeRaw,
-            playbackModeShortTitle: snapshot.playbackModeShortTitle,
-            playbackModeSymbol: snapshot.playbackModeSymbol,
-            liked: snapshot.liked,
-            elapsed: snapshot.elapsed,
-            duration: snapshot.duration,
-            updatedAt: Date()
-        )
-        let content = ActivityContent(state: state, staleDate: nil)
-
-        if let activity = currentActivity ?? Activity<CodaPlaybackActivityAttributes>.activities.first {
-            currentActivity = activity
+private enum PlaybackLiveActivityCleanupRegistration {
+    static func install() {
+        PlaybackLiveActivityCleanup.onCleanupRequested = {
+            let existing = Activity<CodaPlaybackActivityAttributes>.activities
+            guard !existing.isEmpty else { return }
             Task {
-                await activity.update(content)
-            }
-        } else {
-            do {
-                currentActivity = try Activity<CodaPlaybackActivityAttributes>.request(
-                    attributes: CodaPlaybackActivityAttributes(appName: "Coda"),
-                    content: content,
-                    pushType: nil
-                )
-            } catch {
-                // System may refuse when Live Activities are disabled or app is suspended in background.
-            }
-        }
-    }
-
-    private func endAll() {
-        let existing = Activity<CodaPlaybackActivityAttributes>.activities
-        currentActivity = nil
-        guard !existing.isEmpty else { return }
-        Task {
-            for activity in existing {
-                await activity.end(nil, dismissalPolicy: .immediate)
+                for activity in existing {
+                    await activity.end(nil, dismissalPolicy: .immediate)
+                }
             }
         }
     }

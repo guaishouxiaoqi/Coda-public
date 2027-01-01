@@ -18,20 +18,48 @@ struct CodaIdentityTests {
     }
 
     @Test func unreleasedRepositoryHasAnUnderstandableResponse() throws {
-        let url = try #require(URL(string: "https://api.github.com/repos/Wow-CaiCai/Coda/releases/latest"))
+        let url = ReleaseChecker.latestURL()
+        #expect(url.absoluteString == "https://api.github.com/repos/guaishouxiaoqi/Coda-public/releases/latest")
         let response = try #require(HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil))
-        #expect(throws: ReleaseChecker.UpdateError.self) {
+        do {
             try ReleaseChecker.parseLatest(data: Data(), response: response)
+            Issue.record("Expected ReleaseChecker.UpdateError.noRelease for HTTP 404")
+        } catch let error as ReleaseChecker.UpdateError {
+            #expect(error.errorDescription?.contains("guaishouxiaoqi/Coda-public") == true)
         }
     }
 
     @Test func newReleaseUsesCodaAsset() throws {
-        let url = try #require(URL(string: "https://api.github.com/repos/Wow-CaiCai/Coda/releases/latest"))
+        let url = ReleaseChecker.latestURL()
         let response = try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
-        let payload = Data(#"{"tag_name":"v0.1.1","html_url":"https://github.com/Wow-CaiCai/Coda/releases/tag/v0.1.1","assets":[{"name":"Coda-iOS-0.1.1.ipa","browser_download_url":"https://github.com/Wow-CaiCai/Coda/releases/download/v0.1.1/Coda-iOS-0.1.1.ipa"}]}"#.utf8)
+        let payload = Data(#"{"tag_name":"v0.1.29","html_url":"https://github.com/guaishouxiaoqi/Coda-public/releases/tag/v0.1.29","assets":[{"name":"Coda-iOS-unsigned.ipa","browser_download_url":"https://github.com/guaishouxiaoqi/Coda-public/releases/download/v0.1.29/Coda-iOS-unsigned.ipa"}]}"#.utf8)
         let release = try ReleaseChecker.parseLatest(data: payload, response: response)
-        #expect(release.version == "0.1.1")
-        #expect(release.ipaURL?.lastPathComponent == "Coda-iOS-0.1.1.ipa")
+        #expect(release.version == "0.1.29")
+        #expect(release.url.absoluteString == "https://github.com/guaishouxiaoqi/Coda-public/releases/tag/v0.1.29")
+        #expect(release.ipaURL?.lastPathComponent == "Coda-iOS-unsigned.ipa")
+    }
+
+    @Test func defaultReleaseRepositoryAndURLPointToOwnFork() {
+        #expect(CodaIdentity.releaseRepository == "guaishouxiaoqi/Coda-public")
+        #expect(ReleaseChecker.latestURL().absoluteString == "https://api.github.com/repos/guaishouxiaoqi/Coda-public/releases/latest")
+        #expect(ReleaseChecker.latestURL(for: "  owner/repo  ").absoluteString == "https://api.github.com/repos/owner/repo/releases/latest")
+        #expect(ReleaseChecker.latestURL(for: "   ").absoluteString == "https://api.github.com/repos/guaishouxiaoqi/Coda-public/releases/latest")
+    }
+
+    @Test func releaseCheckerComparesNumericDottedVersions() {
+        #expect(ReleaseChecker.isNewer("0.1.29", than: "0.1.28") == true)
+        #expect(ReleaseChecker.isNewer("0.1.10", than: "0.1.9") == true)
+        #expect(ReleaseChecker.isNewer("0.2", than: "0.1.28") == true)
+        #expect(ReleaseChecker.isNewer("1.0.0", than: "0.9.9") == true)
+        #expect(ReleaseChecker.isNewer("0.1.28.1", than: "0.1.28") == true)
+        #expect(ReleaseChecker.isNewer("0.1.28.0", than: "0.1.28") == false)
+        #expect(ReleaseChecker.isNewer("0.1.28", than: "0.1.28") == false)
+        #expect(ReleaseChecker.isNewer("0.1.27", than: "0.1.28") == false)
+    }
+
+    @Test func bottomBarStylesExcludeRemovedIntegratedStyle() {
+        #expect(IOSBottomBarStyle.allCases == [.native, .appleMusicCollapsible, .safariCompact])
+        #expect(IOSBottomBarStyle(rawValue: "appleMusicIntegrated") == nil)
     }
     @MainActor @Test func loginTransferRejectsOtherProductBeforeCredentialAccess() throws {
         let account = MusicAccount(id: "netease:42", provider: .netease, userID: "42",

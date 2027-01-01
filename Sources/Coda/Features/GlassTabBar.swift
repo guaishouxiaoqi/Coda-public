@@ -121,6 +121,8 @@ struct GlassTabBar: View {
                         if selection == item.tab {
                             onReselect(item.tab)
                         } else {
+                            // 自定义资料库切换无动画优化已暂时注释关闭，先对比 v1.7.4 原生切换与性能优化表现。
+                            // if item.tab == .library { selection = item.tab }
                             selection = item.tab
                         }
                     } label: {
@@ -167,6 +169,8 @@ struct GlassTabBar: View {
             .onEnded { value in
                 guard isDragging, !items.isEmpty else { return }
                 let tab = items[index(for: value.location.x, cellW: cellW, count: count)].tab
+                // 自定义资料库切换无动画优化已暂时注释关闭，保留 v1.7.4 原生结算动画以便对比。
+                // if tab == .library { selection = tab; dragX = nil; isDragging = false } else { ... }
                 withAnimation(settle) { selection = tab; dragX = nil; isDragging = false }
             }
     }

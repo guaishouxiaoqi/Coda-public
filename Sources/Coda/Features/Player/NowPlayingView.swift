@@ -98,6 +98,17 @@ struct NowPlayingView: View {
     private enum IPadPanel: String { case lyrics, queue, comments }
     @State private var iPadPanel: IPadPanel = IPadPanel(rawValue: SettingsManager.shared.iPadLastSidePanelRaw) ?? .lyrics
     @State private var iPadComments: SongCommentsStore?
+    /// Ensures comments are built for the current track whenever the panel is
+    /// visible. A track change while the player is dismissed behind the mini
+    /// player never reaches the view: re-entry must rebuild the store for
+    /// whatever track is current then, not trust a stale one.
+    private func ensureCommentsStore() {
+        guard iPadPanel == .comments, playlistTrack == nil,
+              let track = player.currentTrack,
+              SongCommentsPanelPolicy.needsStore(existingTrackID: iPadComments?.trackID,
+                                                  currentTrackID: track.id) else { return }
+        iPadComments = SongCommentsStore(track: track)
+    }
     @State private var playlistTrack: Track?
     private enum ActionBarSheet: Identifiable {
         case lastSimilar
@@ -512,8 +523,8 @@ struct NowPlayingView: View {
         }
         .onChange(of: player.currentTrack?.id) { _ in
             if playlistTrack != nil { playlistTrack = player.currentTrack }
-            iPadComments = iPadPanel == .comments
-                ? player.currentTrack.map { SongCommentsStore(track: $0) } : nil
+            iPadComments = nil
+            ensureCommentsStore()
         }
         #if os(macOS)
         .onExitCommand {
@@ -1046,7 +1057,10 @@ struct NowPlayingView: View {
                 if showsArtwork { registerPortraitControlsActivity() } else { restartPortraitControlsIdleTimer() }
             }
             .onChange(of: player.showNowPlaying) { shown in
-                if shown { registerPortraitControlsActivity() }
+                if shown {
+                    registerPortraitControlsActivity()
+                    ensureCommentsStore()
+                }
             }
             .onChange(of: iPadPanel) { _ in registerPortraitControlsActivity() }
             .onChange(of: playlistTrack?.id) { _ in registerPortraitControlsActivity() }
@@ -1255,8 +1269,12 @@ struct NowPlayingView: View {
         .clipped()
         .onChange(of: contentPage) { page in
             if !showsArtwork { portraitPageBehindArtwork = page }
+            ensureCommentsStore()
         }
-        .onAppear { portraitArtworkWasShown = showsArtwork }
+        .onAppear {
+            portraitArtworkWasShown = showsArtwork
+            ensureCommentsStore()
+        }
         .onChange(of: showsArtwork) { expanded in
             portraitArtworkWasShown = expanded
             registerPortraitControlsActivity()
@@ -1840,11 +1858,9 @@ struct NowPlayingView: View {
 
         case .comments:
             iPadPanelButton("text.bubble", label: "歌曲评论", selected: iPadPanel == .comments && playlistTrack == nil) {
-                if let track = player.currentTrack, iPadComments?.trackID != track.id {
-                    iPadComments = SongCommentsStore(track: track)
-                }
                 iPadPanel = iPadPanel == .comments && playlistTrack == nil ? .lyrics : .comments
                 playlistTrack = nil
+                ensureCommentsStore()
             }
             .disabled(player.currentTrack == nil)
 

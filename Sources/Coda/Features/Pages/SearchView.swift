@@ -573,6 +573,7 @@ struct SearchView: View {
                             .id(aggregating ? session.scope.title : "")
                             .contentCrossfade(on: session.scope)
                     } else {
+                        searchBrowseCategoryCards
                         // 探索 has no separate 精选 page in any layout: browse here.
                         ExploreShelves()
                     }
@@ -628,6 +629,58 @@ struct SearchView: View {
         .fixedSize(horizontal: false, vertical: true)
         .animation(.easeOut(duration: 0.2), value: searchKeywords)
     }
+
+    /// Colorful category grid inspired by Apple Music's browse/empty
+    /// search state. Tapping a card searches its category keyword, so the
+    /// grid doubles as a shortcut into results instead of decoration.
+    private var searchBrowseCategoryCards: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.small) {
+            Text("浏览分类")
+                .font(Theme.Typography.secondary.weight(.semibold))
+                .foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                ForEach(Self.browseCategories, id: \.title) { category in
+                    Button {
+                        applyKeyword(category.query)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: category.icon)
+                                .font(.system(size: 17, weight: .semibold))
+                            Text(category.title)
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(height: 54)
+                        .background(category.color, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("searchBrowseCategory-\(category.title)")
+                }
+            }
+        }
+        .padding(.horizontal, phoneLayout.contentInset)
+    }
+
+    private struct SearchBrowseCategory {
+        let title: String
+        let query: String
+        let icon: String
+        let color: Color
+    }
+
+    private static let browseCategories: [SearchBrowseCategory] = [
+        .init(title: "流行", query: "流行", icon: "star.fill", color: Color(red: 0.92, green: 0.30, blue: 0.42)),
+        .init(title: "说唱", query: "说唱", icon: "mic.fill", color: Color(red: 0.98, green: 0.55, blue: 0.20)),
+        .init(title: "摇滚", query: "摇滚", icon: "guitars.fill", color: Color(red: 0.85, green: 0.22, blue: 0.28)),
+        .init(title: "电子", query: "电子音乐", icon: "waveform", color: Color(red: 0.30, green: 0.62, blue: 0.95)),
+        .init(title: "古风", query: "古风", icon: "leaf.fill", color: Color(red: 0.35, green: 0.70, blue: 0.45)),
+        .init(title: "轻音乐", query: "轻音乐", icon: "music.note", color: Color(red: 0.55, green: 0.45, blue: 0.90)),
+        .init(title: "影视原声", query: "影视原声", icon: "film.fill", color: Color(red: 0.95, green: 0.72, blue: 0.25)),
+        .init(title: "儿歌", query: "儿歌", icon: "teddybear.fill", color: Color(red: 0.98, green: 0.45, blue: 0.65)),
+    ]
 
     private func resultsSource(aggregating: Bool) -> SearchKindRoute.Source {
         guard aggregating else { return .current }

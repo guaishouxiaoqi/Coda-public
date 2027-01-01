@@ -191,7 +191,7 @@ struct CodaAIAssistantSheet: View {
                     .modifier(GlassChromeModifier(shape: Capsule(), tint: glassTintFill, strokeColors: glassStrokeColors, isDark: isDark))
                 }
 
-                VStack(spacing: 2) {
+                HStack(spacing: 6) {
                     ZStack {
                         Circle()
                             .fill(
@@ -201,24 +201,22 @@ struct CodaAIAssistantSheet: View {
                                     endPoint: .bottomTrailing
                                 )
                             )
-                            .frame(width: 30, height: 30)
-                            .shadow(color: userBubbleColor.opacity(0.32), radius: 6, y: 2)
+                            .frame(width: 24, height: 24)
                         Image(systemName: "sparkles")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(.white)
                     }
-                    .padding(.bottom, -7)
-                    .zIndex(1)
 
                     Text("Coda AI 助手")
-                        .font(.caption.weight(.semibold))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 4)
-                        .modifier(GlassChromeModifier(shape: Capsule(), tint: glassTintFill, strokeColors: glassStrokeColors, isDark: isDark))
                         .accessibilityIdentifier("aiAssistantTitle")
                 }
+                .padding(.leading, 7)
+                .padding(.trailing, 13)
+                .padding(.vertical, 7)
+                .modifier(GlassChromeModifier(shape: Capsule(), tint: glassTintFill, strokeColors: glassStrokeColors, isDark: isDark))
             }
 
             Button {
@@ -767,6 +765,8 @@ private struct CodaAIAppleAvailabilityCard: View {
                 Text("Apple Intelligence 端侧：\(status.badgeText)")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
                 Spacer()
                 Button("重新检测") {
                     let refreshed = service.refreshAppleIntelligenceAvailability()

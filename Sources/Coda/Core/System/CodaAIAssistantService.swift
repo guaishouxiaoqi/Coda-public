@@ -281,7 +281,7 @@ enum AppleIntelligenceAvailability: Equatable, Sendable {
         switch self {
         case .available: "端侧可用"
         case .deviceNotEligible: "设备不支持"
-        case .appleIntelligenceNotEnabled: "暂未启用/地区受限"
+        case .appleIntelligenceNotEnabled: "未启用/受限"
         case .modelNotReady: "模型准备中"
         case .osTooOld: "需 iOS 26+"
         case .frameworkUnavailable: "未含框架"

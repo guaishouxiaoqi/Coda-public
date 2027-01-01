@@ -261,7 +261,11 @@ struct CodaAIAssistantSheet: View {
         case .openBottomBarNavigation:
             openAfterDismiss(.settings(.subpage(.bottomBarAndNavigation)))
         case .openLockScreenAndIsland:
+            #if os(iOS)
             openAfterDismiss(.settings(.subpage(.lockScreenAndIsland)))
+            #else
+            dismiss()
+            #endif
         case .openAboutUpdates:
             openAfterDismiss(.settings(.about))
         case .openCustomBackground:

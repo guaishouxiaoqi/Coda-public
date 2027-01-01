@@ -282,7 +282,7 @@ final class CodaAIAssistantService: ObservableObject {
         CodaAIKnowledgeItem(
             id: "bottom-bar",
             title: "底部导航栏样式（四格一体式底栏）",
-            answer: "当前默认采用「Apple Music 一体式底栏（主页 / 广播 / 资料库 / 搜索）」。可在「设置 → 外观与显示 → 底栏与导航」切换为「系统原生底栏」或「Safari 极简胶囊底栏」，并可按需开启底栏实时歌词；旧版滚动收缩底栏已移除，历史设置会自动迁移到四格一体式底栏。",
+            answer: "当前默认采用「Apple Music 一体式底栏（主页 / 广播 / 资料库 / 搜索）」。可在「设置 → 外观与显示 → 底栏与导航」切换为「系统原生底栏」或「Safari 极简胶囊底栏」，并可按需开启底栏实时歌词；历史旧版底栏设置会自动迁移到四格一体式底栏。",
             keywords: ["底栏", "底部导航", "导航栏", "一体式底栏", "四格底栏", "safari", "胶囊", "原生底栏", "资料库", "广播"],
             actions: [.openBottomBarNavigation]
         ),

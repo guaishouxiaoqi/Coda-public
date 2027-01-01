@@ -45,9 +45,15 @@ enum CodaAIConfig {
     /// Appends an OpenAI-style path (`/responses`, `/chat/completions`, `/models`) to a base URL.
     /// Respects bases that already end with `/v1` or another `/v<number>` segment.
     nonisolated static func endpointURL(for rawBaseURL: String, path: String) -> String {
+        var trimmed = rawBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        guard !trimmed.isEmpty else { return "" }
+        let normalizedPath = path.hasPrefix("/") ? path : "/" + path
+        if trimmed.lowercased().hasSuffix(normalizedPath.lowercased()) {
+            return trimmed
+        }
         let base = normalizeBaseURL(rawBaseURL)
         guard !base.isEmpty else { return "" }
-        let normalizedPath = path.hasPrefix("/") ? path : "/" + path
         if base.range(of: #"/v\d+$"#, options: [.regularExpression, .caseInsensitive]) != nil {
             return base + normalizedPath
         }

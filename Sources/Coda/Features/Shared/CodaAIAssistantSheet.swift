@@ -15,13 +15,24 @@ struct CodaAIAssistantSheet: View {
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Label(service.connectionState.shortStatusText, systemImage: "sparkles")
+                        Label(service.headerStatusText, systemImage: "sparkles")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
                         Spacer()
                         Button("清空") { service.clearHistory() }
                             .font(.caption)
+                    }
+
+                    Picker("问答后端", selection: $service.backendPreference) {
+                        ForEach(CodaAIBackendPreference.allCases) { backend in
+                            Text(backend.shortTitle).tag(backend)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    if service.backendPreference == .appleIntelligence || showKeyConfig {
+                        appleAvailabilityCard
                     }
 
                     if showKeyConfig {
@@ -120,7 +131,7 @@ struct CodaAIAssistantSheet: View {
                             if service.isAsking {
                                 HStack(spacing: 8) {
                                     ProgressView().controlSize(.small)
-                                    Text("正在向你配置的 API 请求回答…")
+                                    Text(service.activeStatusText)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -178,19 +189,53 @@ struct CodaAIAssistantSheet: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
+                        service.refreshAppleIntelligenceAvailability()
                         draftBaseURL = service.customBaseURL
                         draftModel = service.customModel
                         showKeyConfig.toggle()
                     } label: {
                         Image(systemName: showKeyConfig ? "gearshape.fill" : "gearshape")
                     }
-                    .accessibilityLabel("自定义 AI API 配置")
+                    .accessibilityLabel("自定义 AI API 与端侧状态")
                 }
+            }
+            .onAppear {
+                service.refreshAppleIntelligenceAvailability()
             }
         }
         #if os(macOS)
         .frame(minWidth: 460, idealWidth: 540, minHeight: 560, idealHeight: 640)
         #endif
+    }
+
+    private var appleAvailabilityCard: some View {
+        let status = service.appleAvailability
+        let tint: Color = status.isAvailable ? .green : (status == .modelNotReady ? .orange : .secondary)
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Image(systemName: status.systemImage)
+                    .foregroundStyle(tint)
+                Text("Apple Intelligence 端侧：\(status.badgeText)")
+                    .font(.caption.weight(.semibold))
+                Spacer()
+                Button("重新检测") {
+                    let refreshed = service.refreshAppleIntelligenceAvailability()
+                    ToastCenter.shared.show("端侧状态：\(refreshed.badgeText)")
+                }
+                .font(.caption2)
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
+            Text(status.statusMessage)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("仅检测与调用 SystemLanguageModel.default 端侧模型，不含系统内置 ChatGPT 扩展。")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+        .padding(10)
+        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     @ViewBuilder
@@ -316,10 +361,10 @@ struct CodaAIHomeEntryCard: View {
                     .background(Theme.accent.opacity(0.14), in: Circle())
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Coda AI 助手 · 离线问答与 BYOK")
+                    Text("Coda AI 助手 · 离线 / 端侧 / BYOK")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
-                    Text("空歌单开关 / 灵动岛进度圈 / 底栏样式 / 更新与备份")
+                    Text("空歌单开关 / 灵动岛进度圈 / 底栏样式 / Apple 端侧检测")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

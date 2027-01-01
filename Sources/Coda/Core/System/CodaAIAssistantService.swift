@@ -1,6 +1,9 @@
 import Foundation
 import Security
 import SwiftUI
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 #if os(iOS)
 import UIKit
 #else
@@ -47,6 +50,98 @@ enum CodaAIConfig {
         if scheme == "http", host == "localhost" || host == "127.0.0.1" { return true }
         return false
     }
+}
+
+// MARK: - Backend Preference & Apple Intelligence (FoundationModels) Availability
+
+enum CodaAIBackendPreference: String, CaseIterable, Codable, Sendable, Identifiable {
+    case offlineOnly
+    case appleIntelligence
+    case customBYOK
+
+    var id: String { rawValue }
+
+    var shortTitle: String {
+        switch self {
+        case .offlineOnly: "离线秒答"
+        case .appleIntelligence: "Apple 端侧"
+        case .customBYOK: "自填 Key"
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .offlineOnly: "仅离线知识库秒答"
+        case .appleIntelligence: "Apple Intelligence 端侧模型"
+        case .customBYOK: "自填 API Key（BYOK）"
+        }
+    }
+}
+
+enum AppleIntelligenceAvailability: Equatable, Sendable {
+    case available
+    case deviceNotEligible
+    case appleIntelligenceNotEnabled
+    case modelNotReady
+    case osTooOld
+    case frameworkUnavailable
+    case unknown(String)
+
+    var isAvailable: Bool {
+        if case .available = self { return true }
+        return false
+    }
+
+    var badgeText: String {
+        switch self {
+        case .available: "端侧可用"
+        case .deviceNotEligible: "设备不支持"
+        case .appleIntelligenceNotEnabled: "暂未启用/地区受限"
+        case .modelNotReady: "模型准备中"
+        case .osTooOld: "需 iOS 26+"
+        case .frameworkUnavailable: "未含框架"
+        case .unknown: "暂不可用"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .available: "checkmark.circle.fill"
+        case .deviceNotEligible: "xmark.circle.fill"
+        case .appleIntelligenceNotEnabled: "exclamationmark.triangle.fill"
+        case .modelNotReady: "clock.fill"
+        case .osTooOld: "arrow.up.circle.fill"
+        case .frameworkUnavailable: "questionmark.circle.fill"
+        case .unknown: "exclamationmark.circle.fill"
+        }
+    }
+
+    /// Objective, region-aware status explanation.
+    /// Does not promise system ChatGPT integration or assume Apple Intelligence can be toggled on in restricted regions.
+    var statusMessage: String {
+        switch self {
+        case .available:
+            return "Apple Intelligence 端侧模型（SystemLanguageModel.default）已就绪，回答时会注入当前版本本地知识库上下文。"
+        case .deviceNotEligible:
+            return "当前设备硬件暂不支持 Apple Intelligence 端侧模型，可改用离线秒答或自填 API Key。"
+        case .appleIntelligenceNotEnabled:
+            return "当前设备/地区暂不可用 Apple Intelligence（系统返回 appleIntelligenceNotEnabled，国行等地区限制也会落在此状态），可改用离线秒答或自填 API Key。"
+        case .modelNotReady:
+            return "Apple Intelligence 端侧模型尚未准备就绪（可能正在下载或整理系统资源），请稍后再试，或暂用离线秒答 / 自填 API Key。"
+        case .osTooOld:
+            return "当前系统版本低于 iOS 26 / macOS 26，不支持 FoundationModels 端侧模型，可改用离线秒答或自填 API Key。"
+        case .frameworkUnavailable:
+            return "当前构建环境未包含 FoundationModels 框架，可改用离线秒答或自填 API Key。"
+        case .unknown(let detail):
+            return "当前设备/地区暂不可用 Apple Intelligence（\(detail)），可改用离线秒答或自填 API Key。"
+        }
+    }
+}
+
+enum CodaAIExecutionPlan: Equatable, Sendable {
+    case offlineOnly(noticePrefix: String?)
+    case appleIntelligence
+    case customBYOK(ResolvedAIConnection, fallbackNotice: String?)
 }
 
 // MARK: - Keychain Storage for User BYOK API Key (Never exported in backups!)
@@ -108,7 +203,7 @@ enum CodaAIKeychainStore {
     }
 }
 
-// MARK: - Navigable Action Targets (Aligned with v1.7.4 + 0.1.33 Routes)
+// MARK: - Navigable Action Targets (Aligned with v1.7.4 + 0.1.33/0.1.35 Routes)
 
 enum CodaAIActionID: String, CaseIterable, Codable, Sendable, Identifiable {
     case openHomeAndLibraryDisplay
@@ -224,13 +319,13 @@ enum CodaAIConnectionState: Equatable, Sendable {
     var shortStatusText: String {
         switch self {
         case .offlineOnly:
-            return "离线知识库秒答（点右上角 ⚙️ 填自己的 API Key 启用在线问答）"
+            return "离线知识库秒答（可切 Apple 端侧或点 ⚙️ 填自己的 API Key）"
         case .missingAPIKey:
-            return "离线知识库秒答（尚未填写 API Key，点 ⚙️ 补全）"
+            return "尚未填写 API Key，已拦截外部请求（点 ⚙️ 补全）"
         case .missingBaseURL:
-            return "离线知识库秒答（尚未填写有效接口地址，点 ⚙️ 补全）"
+            return "尚未填写有效 HTTPS 接口地址，已拦截外部请求（点 ⚙️ 补全）"
         case .missingModel:
-            return "离线知识库秒答（尚未填写模型名，点 ⚙️ 补全）"
+            return "尚未填写模型名，已拦截外部请求（点 ⚙️ 补全）"
         case .ready(let conn):
             return "自定义 API 在线模式（\(conn.model)）"
         }
@@ -252,7 +347,7 @@ enum CodaAIConnectionState: Equatable, Sendable {
     }
 }
 
-// MARK: - Coda AI Assistant Service (Offline KB + Strict BYOK)
+// MARK: - Coda AI Assistant Service (Offline KB + Optional FoundationModels + Strict BYOK)
 
 @MainActor
 final class CodaAIAssistantService: ObservableObject {
@@ -261,14 +356,15 @@ final class CodaAIAssistantService: ObservableObject {
     private enum Keys {
         static let customBaseURL = "coda.ai.customBaseURL"
         static let customModel = "coda.ai.customModel"
+        static let backendPreference = "coda.ai.backendPreference"
     }
 
     nonisolated static let hotQuestions: [String] = [
         "自动隐藏 0 首空歌单怎么开？",
         "灵动岛进度圈怎么开？",
         "底栏样式怎么切换？",
+        "Apple Intelligence 端侧怎么用？",
         "怎么检查更新？",
-        "换机免重登怎么备份导入？",
     ]
 
     nonisolated static let knowledgeBase: [CodaAIKnowledgeItem] = [
@@ -386,9 +482,9 @@ final class CodaAIAssistantService: ObservableObject {
         ),
         CodaAIKnowledgeItem(
             id: "ai-byok",
-            title: "Coda AI 助手隐私与自填 API Key（BYOK）",
-            answer: "本版本 AI 助手不内嵌任何个人 API Key、默认代理地址或免费额度接口：未填写你自己的配置时，全部问答仅使用本地离线知识库秒答、不发起外部网络请求。点击右上角 ⚙️ 填入你自己的 OpenAI 兼容 HTTPS 接口地址、API Key（存入系统钥匙串、不随备份导出）与模型名即可启用在线问答。",
-            keywords: ["ai", "byok", "api key", "apikey", "钥匙串", "key", "接口", "模型", "离线", "隐私", "免费次数"],
+            title: "Coda AI 助手（离线秒答 / Apple 端侧 / 自填 API Key）",
+            answer: "本版本支持三种可选问答后端：① 纯离线知识库秒答；② Apple Intelligence 端侧模型（仅检测和调用系统 FoundationModels 的 SystemLanguageModel.default，不调用系统内置 ChatGPT 扩展；国行等地区限制可能返回暂不可用，届时自动降级到已配置的 BYOK 或离线秒答）；③ 自填 API Key（BYOK，仅存本机系统钥匙串、不随备份导出，不内嵌任何个人 Key 或默认代理）。",
+            keywords: ["ai", "apple intelligence", "foundationmodels", "端侧", "端侧模型", "ai可用性", "byok", "api key", "apikey", "钥匙串", "key", "接口", "模型", "离线", "隐私", "免费次数"],
             actions: []
         ),
         CodaAIKnowledgeItem(
@@ -403,7 +499,7 @@ final class CodaAIAssistantService: ObservableObject {
     nonisolated static let systemPrompt: String = """
     你是「Coda AI 助手」，本音乐客户端内置的产品知识库客服。
     严格规则：
-    1. 只回答与本 App（基于 v1.7.4 + 0.1.33+ 自有维护分支）功能、设置路径、开关、排查和换机备份相关的问题。
+    1. 只回答与本 App（基于 v1.7.4 + 0.1.35 自有维护分支）功能、设置路径、开关、排查和换机备份相关的问题。
     2. 遇到无关闲聊、写代码、数学题或新闻，礼貌拒绝并引导回 App 使用问题。
     3. 回复清晰简洁、直接给真实操作路径，不超过 180 个汉字；绝不要提及已移除的「Apple Music 滚动收缩底栏」或旧版免费额度。
     4. 若对应可直达页面，请在末尾附带 1～2 个标签：[ACTION:openHomeAndLibraryDisplay] [ACTION:openBottomBarNavigation] [ACTION:openLockScreenAndIsland] [ACTION:openAboutUpdates] [ACTION:openCustomBackground] [ACTION:openSongRecognition] [ACTION:openLocalSync] [ACTION:openListenTogether] [ACTION:openAudioStudio] [ACTION:openLyricsStage] [ACTION:openWidget] [ACTION:openRuntimeMode] [ACTION:openPlugins] [ACTION:openCustomSources] [ACTION:openStorage] [ACTION:openListeningReport] [ACTION:openGitHubIssue] [ACTION:openRepository]。
@@ -412,9 +508,19 @@ final class CodaAIAssistantService: ObservableObject {
     @Published var isSheetPresented = false
     @Published var messages: [CodaAIChatMessage] = []
     @Published var isAsking = false
+    @Published var activeStatusText: String = "正在思考…"
     @Published var customBaseURL: String = ""
     @Published var customModel: String = ""
     @Published var hasCustomAPIKey: Bool = false
+    @Published var backendPreference: CodaAIBackendPreference = .offlineOnly {
+        didSet {
+            defaults.set(backendPreference.rawValue, forKey: Keys.backendPreference)
+            if backendPreference == .appleIntelligence {
+                refreshAppleIntelligenceAvailability()
+            }
+        }
+    }
+    @Published private(set) var appleAvailability: AppleIntelligenceAvailability = .frameworkUnavailable
 
     private let defaults: UserDefaults
 
@@ -423,11 +529,18 @@ final class CodaAIAssistantService: ObservableObject {
         self.customBaseURL = defaults.string(forKey: Keys.customBaseURL) ?? ""
         self.customModel = defaults.string(forKey: Keys.customModel) ?? ""
         self.hasCustomAPIKey = CodaAIKeychainStore.load() != nil
+        if let rawPref = defaults.string(forKey: Keys.backendPreference),
+           let pref = CodaAIBackendPreference(rawValue: rawPref) {
+            self.backendPreference = pref
+        } else {
+            self.backendPreference = .offlineOnly
+        }
+        self.appleAvailability = Self.checkAppleIntelligenceAvailability()
         if messages.isEmpty {
             messages.append(
                 CodaAIChatMessage(
                     isUser: false,
-                    text: "你好！我是 Coda AI 助手。\n\n默认使用纯离线知识库秒答，不内嵌任何个人 Key 或默认代理，也不会未经配置发送网络请求。你可以直接问「自动隐藏 0 首空歌单」「灵动岛进度圈」「底栏样式」「检查更新」「换机备份」，命中功能我会给你一键直达按钮。\n\n如需在线 AI 问答，点右上角 ⚙️ 填入你自己的 OpenAI 兼容接口地址、API Key 和模型名即可。",
+                    text: "你好！我是 Coda AI 助手。\n\n默认使用纯离线知识库秒答，不内嵌任何个人 Key 或默认代理，也不会未经配置发送网络请求。\n\n你可在顶部切换：\n• 离线秒答：即问即答并附一键直达按钮\n• Apple 端侧：实时检测并可选调用系统 FoundationModels 端侧模型（不含系统 ChatGPT 扩展；不可用时自动降级）\n• 自填 Key：点右上角 ⚙️ 填入你自己的 OpenAI 兼容 HTTPS 接口地址、API Key 与模型名",
                     isOfflineFallback: true,
                     actions: [.openHomeAndLibraryDisplay, .openBottomBarNavigation]
                 )
@@ -435,7 +548,42 @@ final class CodaAIAssistantService: ObservableObject {
         }
     }
 
-    // MARK: - Strict BYOK Connection Resolution
+    // MARK: - Live Apple Intelligence Availability Check
+
+    nonisolated static func checkAppleIntelligenceAvailability() -> AppleIntelligenceAvailability {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, macOS 26.0, *) {
+            switch SystemLanguageModel.default.availability {
+            case .available:
+                return .available
+            case .unavailable(let reason):
+                switch reason {
+                case .deviceNotEligible:
+                    return .deviceNotEligible
+                case .appleIntelligenceNotEnabled:
+                    return .appleIntelligenceNotEnabled
+                case .modelNotReady:
+                    return .modelNotReady
+                @unknown default:
+                    return .unknown(String(describing: reason))
+                }
+            }
+        } else {
+            return .osTooOld
+        }
+        #else
+        return .frameworkUnavailable
+        #endif
+    }
+
+    @discardableResult
+    func refreshAppleIntelligenceAvailability() -> AppleIntelligenceAvailability {
+        let latest = Self.checkAppleIntelligenceAvailability()
+        appleAvailability = latest
+        return latest
+    }
+
+    // MARK: - Execution Plan & Strict BYOK Connection Resolution
 
     nonisolated static func resolveConnectionState(
         customBaseURL: String,
@@ -462,12 +610,72 @@ final class CodaAIAssistantService: ObservableObject {
         return .ready(ResolvedAIConnection(endpointURL: normalizedURL, apiKey: trimmedKey, model: trimmedModel))
     }
 
+    nonisolated static func resolveExecutionPlan(
+        preference: CodaAIBackendPreference,
+        appleAvailability: AppleIntelligenceAvailability,
+        byokState: CodaAIConnectionState
+    ) -> CodaAIExecutionPlan {
+        switch preference {
+        case .offlineOnly:
+            return .offlineOnly(noticePrefix: nil)
+        case .appleIntelligence:
+            if appleAvailability.isAvailable {
+                return .appleIntelligence
+            }
+            if let conn = byokState.readyConnection {
+                return .customBYOK(
+                    conn,
+                    fallbackNotice: "\(appleAvailability.statusMessage) 已自动切换至你配置的 BYOK 接口回答："
+                )
+            }
+            return .offlineOnly(
+                noticePrefix: "\(appleAvailability.statusMessage) 已自动切换离线知识库秒答："
+            )
+        case .customBYOK:
+            if let conn = byokState.readyConnection {
+                return .customBYOK(conn, fallbackNotice: nil)
+            }
+            let notice = byokState.offlineNoticePrefix
+                ?? "尚未填写完整的自定义 API 配置（HTTPS 地址 / API Key / 模型名），已拦截在线请求并切换离线知识库秒答："
+            return .offlineOnly(noticePrefix: notice)
+        }
+    }
+
     var connectionState: CodaAIConnectionState {
         Self.resolveConnectionState(
             customBaseURL: customBaseURL,
             customAPIKey: CodaAIKeychainStore.load(),
             customModel: customModel
         )
+    }
+
+    var headerStatusText: String {
+        switch backendPreference {
+        case .offlineOnly:
+            return "离线知识库秒答（不联网）"
+        case .appleIntelligence:
+            if appleAvailability.isAvailable {
+                return "Apple 端侧模型已就绪"
+            }
+            if connectionState.canCallRemote {
+                return "端侧\(appleAvailability.badgeText) · 自动回退 BYOK"
+            }
+            return "端侧\(appleAvailability.badgeText) · 自动回退离线"
+        case .customBYOK:
+            return connectionState.shortStatusText
+        }
+    }
+
+    var settingsTrailingBadge: String {
+        switch backendPreference {
+        case .offlineOnly:
+            return "离线秒答"
+        case .appleIntelligence:
+            if appleAvailability.isAvailable { return "端侧AI" }
+            return connectionState.canCallRemote ? "端侧→BYOK" : "端侧(降级)"
+        case .customBYOK:
+            return connectionState.canCallRemote ? "BYOK" : "离线秒答"
+        }
     }
 
     @discardableResult
@@ -483,7 +691,11 @@ final class CodaAIAssistantService: ObservableObject {
             CodaAIKeychainStore.save(cleanKey)
         }
         hasCustomAPIKey = CodaAIKeychainStore.load() != nil
-        return connectionState
+        let state = connectionState
+        if case .ready = state, backendPreference == .offlineOnly {
+            backendPreference = .customBYOK
+        }
+        return state
     }
 
     func clearCustomConfig() {
@@ -493,6 +705,9 @@ final class CodaAIAssistantService: ObservableObject {
         customBaseURL = ""
         customModel = ""
         hasCustomAPIKey = false
+        if backendPreference == .customBYOK {
+            backendPreference = .offlineOnly
+        }
     }
 
     // MARK: - Pure Knowledge Search & Action Tag Parser
@@ -558,7 +773,7 @@ final class CodaAIAssistantService: ObservableObject {
                 actions: Array(Set(actions)).sorted { $0.rawValue < $1.rawValue }
             )
         }
-        let body = "我主要解答本 App 的功能开关、设置位置与故障排查问题。你可以试试问「自动隐藏 0 首空歌单」「灵动岛进度圈」「底栏样式」「检查更新」「本地同步」；如需自由对话问答，可点右上角 ⚙️ 填入你自己的 API Key 与接口地址。"
+        let body = "我主要解答本 App 的功能开关、设置位置与故障排查问题。你可以试试问「自动隐藏 0 首空歌单」「灵动岛进度圈」「底栏样式」「Apple Intelligence 端侧」「检查更新」「本地同步」；如需自由对话问答，可切换 Apple 端侧或点右上角 ⚙️ 填入你自己的 API Key。"
         let finalText = noticePrefix.map { "\($0)\n\n\(body)" } ?? body
         return CodaAIChatMessage(
             isUser: false,
@@ -568,7 +783,7 @@ final class CodaAIAssistantService: ObservableObject {
         )
     }
 
-    // MARK: - Ask Flow (Offline First when BYOK Not Fully Configured)
+    // MARK: - Ask Flow (Live Availability Check + Graceful Degradation)
 
     func clearHistory() {
         messages.removeAll()
@@ -588,34 +803,98 @@ final class CodaAIAssistantService: ObservableObject {
 
         messages.append(CodaAIChatMessage(isUser: true, text: question, isOfflineFallback: false, actions: []))
 
-        let state = connectionState
-        guard let conn = state.readyConnection else {
-            // Strict BYOK guard: never send any default external request.
-            messages.append(Self.buildOfflineAnswer(for: question, noticePrefix: state.offlineNoticePrefix))
-            return
-        }
+        // Always re-check SystemLanguageModel.default.availability live on each request.
+        let latestAppleAvailability = refreshAppleIntelligenceAvailability()
+        let byokState = connectionState
+        let plan = Self.resolveExecutionPlan(
+            preference: backendPreference,
+            appleAvailability: latestAppleAvailability,
+            byokState: byokState
+        )
 
         let matches = Self.searchKnowledge(query: question, limit: 3)
-        isAsking = true
-        defer { isAsking = false }
+        let context = matches.map { "【\($0.title)】\($0.answer) 可用按钮：\($0.actions.map { "[ACTION:\($0.rawValue)]" }.joined(separator: " "))" }
+            .joined(separator: "\n")
 
-        do {
-            let context = matches.map { "【\($0.title)】\($0.answer) 可用按钮：\($0.actions.map { "[ACTION:\($0.rawValue)]" }.joined(separator: " "))" }
-                .joined(separator: "\n")
-            let rawAnswer = try await requestRemoteAI(question: question, context: context, connection: conn)
-            let parsed = Self.parseActions(from: rawAnswer)
-            var actions = parsed.actions
-            if actions.isEmpty, let top = matches.first {
-                actions = top.actions
+        switch plan {
+        case .offlineOnly(let noticePrefix):
+            messages.append(Self.buildOfflineAnswer(for: question, noticePrefix: noticePrefix))
+
+        case .appleIntelligence:
+            isAsking = true
+            activeStatusText = "正在调用 Apple Intelligence 端侧模型…"
+            defer { isAsking = false }
+            do {
+                let rawAnswer = try await requestAppleIntelligence(question: question, context: context)
+                appendParsedAnswer(rawAnswer: rawAnswer, fallbackMatches: matches, prefix: "【Apple 端侧模型】")
+            } catch {
+                if let conn = byokState.readyConnection {
+                    activeStatusText = "端侧调用失败，正在尝试你配置的 API…"
+                    do {
+                        let rawAnswer = try await requestRemoteAI(question: question, context: context, connection: conn)
+                        appendParsedAnswer(
+                            rawAnswer: rawAnswer,
+                            fallbackMatches: matches,
+                            prefix: "Apple 端侧调用失败（\(error.localizedDescription)），已改用自填 API Key 回答："
+                        )
+                    } catch let remoteError {
+                        messages.append(Self.buildOfflineAnswer(
+                            for: question,
+                            noticePrefix: "Apple 端侧调用失败（\(error.localizedDescription)），且自填 API 请求失败（\(remoteError.localizedDescription)），已切换离线知识库秒答："
+                        ))
+                    }
+                } else {
+                    messages.append(Self.buildOfflineAnswer(
+                        for: question,
+                        noticePrefix: "Apple 端侧调用失败（\(error.localizedDescription)），已切换离线知识库秒答："
+                    ))
+                }
             }
-            messages.append(CodaAIChatMessage(isUser: false, text: parsed.cleanText, isOfflineFallback: false, actions: actions))
-        } catch {
-            let fallback = Self.buildOfflineAnswer(
-                for: question,
-                noticePrefix: "自定义接口请求失败（\(error.localizedDescription)），已为你切换离线知识库秒答："
-            )
-            messages.append(fallback)
+
+        case .customBYOK(let conn, let fallbackNotice):
+            isAsking = true
+            activeStatusText = fallbackNotice == nil ? "正在向你配置的 API 请求回答…" : "端侧暂不可用，正在向你配置的 API 请求回答…"
+            defer { isAsking = false }
+            do {
+                let rawAnswer = try await requestRemoteAI(question: question, context: context, connection: conn)
+                appendParsedAnswer(rawAnswer: rawAnswer, fallbackMatches: matches, prefix: fallbackNotice)
+            } catch {
+                let prefix = fallbackNotice.map { "\($0) 自定义接口请求失败（\(error.localizedDescription)），已切换离线知识库秒答：" }
+                    ?? "自定义接口请求失败（\(error.localizedDescription)），已为你切换离线知识库秒答："
+                messages.append(Self.buildOfflineAnswer(for: question, noticePrefix: prefix))
+            }
         }
+    }
+
+    private func appendParsedAnswer(rawAnswer: String, fallbackMatches: [CodaAIKnowledgeItem], prefix: String?) {
+        let parsed = Self.parseActions(from: rawAnswer)
+        var actions = parsed.actions
+        if actions.isEmpty, let top = fallbackMatches.first {
+            actions = top.actions
+        }
+        let text = prefix.map { "\($0)\n\n\(parsed.cleanText)" } ?? parsed.cleanText
+        messages.append(CodaAIChatMessage(isUser: false, text: text, isOfflineFallback: false, actions: actions))
+    }
+
+    private func requestAppleIntelligence(question: String, context: String) async throws -> String {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, macOS 26.0, *) {
+            #if os(iOS)
+            let platformName = "iOS/iPadOS"
+            #else
+            let platformName = "macOS"
+            #endif
+            let instructions = Self.systemPrompt + (context.isEmpty ? "" : "\n\n与当前问题最相关的内置知识参考：\n\(context)")
+            let session = LanguageModelSession(instructions: instructions)
+            let options = GenerationOptions(temperature: 0.2, maximumResponseTokens: CodaAIConfig.maxOutputTokens)
+            let prompt = "客户端平台：\(platformName)\n请严格依据上述内置知识参考回答用户问题，避免编造不存在的入口或按钮。\n\n用户问题：\(question)"
+            let response = try await session.respond(to: prompt, options: options)
+            let text = response.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { throw URLError(.cannotParseResponse) }
+            return text
+        }
+        #endif
+        throw URLError(.unsupportedURL)
     }
 
     private func requestRemoteAI(question: String, context: String, connection: ResolvedAIConnection) async throws -> String {

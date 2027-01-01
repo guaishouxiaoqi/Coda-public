@@ -2,9 +2,9 @@ import Foundation
 import Testing
 @testable import CodaCore
 
-@Suite("Coda AI Assistant (Offline KB + Strict BYOK)")
+@Suite("Coda AI Assistant (Offline KB + Apple Intelligence + Strict BYOK)")
 struct CodaAIAssistantTests {
-    @Test func knowledgeSearchMatchesCurrentV174And0133Entries() {
+    @Test func knowledgeSearchMatchesCurrentV174And0135Entries() {
         #expect(CodaAIAssistantService.searchKnowledge(query: "自动隐藏 0 首空歌单").first?.id == "empty-playlists")
         #expect(CodaAIAssistantService.searchKnowledge(query: "空歌单").first?.actions.contains(.openHomeAndLibraryDisplay) == true)
 
@@ -16,6 +16,9 @@ struct CodaAIAssistantTests {
 
         #expect(CodaAIAssistantService.searchKnowledge(query: "检查更新").first?.id == "updates-repo")
         #expect(CodaAIAssistantService.searchKnowledge(query: "更新源").first?.answer.contains("guaishouxiaoqi/Coda-public") == true)
+
+        #expect(CodaAIAssistantService.searchKnowledge(query: "Apple Intelligence 端侧").first?.id == "ai-byok")
+        #expect(CodaAIAssistantService.searchKnowledge(query: "FoundationModels").first?.id == "ai-byok")
 
         #expect(CodaAIAssistantService.searchKnowledge(query: "高斯模糊").first?.id == "custom-bg")
         #expect(CodaAIAssistantService.searchKnowledge(query: "听歌识曲").first?.id == "song-recognition")
@@ -99,8 +102,109 @@ struct CodaAIAssistantTests {
         #expect(ready.readyConnection?.model == "my-model")
     }
 
+    @Test func appleIntelligenceAvailabilityMappingIsObjectiveAndRegionAware() {
+        #expect(AppleIntelligenceAvailability.available.isAvailable)
+        #expect(AppleIntelligenceAvailability.available.badgeText == "端侧可用")
+
+        let unavailableCases: [AppleIntelligenceAvailability] = [
+            .deviceNotEligible,
+            .appleIntelligenceNotEnabled,
+            .modelNotReady,
+            .osTooOld,
+            .frameworkUnavailable,
+            .unknown("futureReason"),
+        ]
+        for state in unavailableCases {
+            #expect(!state.isAvailable)
+            #expect(!state.badgeText.isEmpty)
+            #expect(!state.statusMessage.contains("去设置打开"))
+            #expect(state.statusMessage.contains("离线秒答"))
+            #expect(state.statusMessage.contains("API Key"))
+        }
+
+        let regionAware = AppleIntelligenceAvailability.appleIntelligenceNotEnabled.statusMessage
+        #expect(regionAware.contains("地区"))
+        #expect(regionAware.contains("国行"))
+        #expect(!regionAware.contains("ChatGPT"))
+    }
+
+    @Test func executionPlanDegradesGracefullyAcrossBackends() {
+        let readyConn = ResolvedAIConnection(
+            endpointURL: "https://example.com/v1/chat/completions",
+            apiKey: "user-key-placeholder",
+            model: "my-model"
+        )
+
+        #expect(
+            CodaAIAssistantService.resolveExecutionPlan(
+                preference: .offlineOnly,
+                appleAvailability: .available,
+                byokState: .ready(readyConn)
+            ) == .offlineOnly(noticePrefix: nil)
+        )
+
+        #expect(
+            CodaAIAssistantService.resolveExecutionPlan(
+                preference: .appleIntelligence,
+                appleAvailability: .available,
+                byokState: .offlineOnly
+            ) == .appleIntelligence
+        )
+
+        if case .offlineOnly(let notice) = CodaAIAssistantService.resolveExecutionPlan(
+            preference: .appleIntelligence,
+            appleAvailability: .appleIntelligenceNotEnabled,
+            byokState: .offlineOnly
+        ) {
+            #expect(notice?.contains("appleIntelligenceNotEnabled") == true)
+            #expect(notice?.contains("离线知识库") == true)
+        } else {
+            Issue.record("Expected offline fallback when Apple Intelligence is unavailable and BYOK is unconfigured")
+        }
+
+        if case .customBYOK(let conn, let fallbackNotice) = CodaAIAssistantService.resolveExecutionPlan(
+            preference: .appleIntelligence,
+            appleAvailability: .appleIntelligenceNotEnabled,
+            byokState: .ready(readyConn)
+        ) {
+            #expect(conn == readyConn)
+            #expect(fallbackNotice?.contains("BYOK") == true)
+        } else {
+            Issue.record("Expected BYOK fallback when Apple Intelligence is unavailable and BYOK is configured")
+        }
+
+        if case .offlineOnly(let notice) = CodaAIAssistantService.resolveExecutionPlan(
+            preference: .customBYOK,
+            appleAvailability: .available,
+            byokState: .missingAPIKey
+        ) {
+            #expect(notice?.contains("API Key") == true)
+        } else {
+            Issue.record("Expected strict BYOK guard to block incomplete API config")
+        }
+
+        #expect(
+            CodaAIAssistantService.resolveExecutionPlan(
+                preference: .customBYOK,
+                appleAvailability: .appleIntelligenceNotEnabled,
+                byokState: .ready(readyConn)
+            ) == .customBYOK(readyConn, fallbackNotice: nil)
+        )
+    }
+
     @Test func releaseRepositoryPointsToCodaPublic() {
         #expect(CodaAIConfig.issueRepository == "guaishouxiaoqi/Coda-public")
         #expect(CodaAIConfig.repositoryURL == "https://github.com/guaishouxiaoqi/Coda-public")
+    }
+
+    @Test func versionMatches0135WhenManifestPresent() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // CodaCoreTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // repo root
+        let xcconfig = try String(contentsOf: root.appendingPathComponent("Sources/iOS&iPadOS/Config/Shared.xcconfig"), encoding: .utf8)
+        let projectYML = try String(contentsOf: root.appendingPathComponent("ios/project.yml"), encoding: .utf8)
+        #expect(xcconfig.contains("MARKETING_VERSION = 0.1.35"))
+        #expect(projectYML.contains("MARKETING_VERSION: 0.1.35"))
     }
 }

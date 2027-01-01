@@ -702,7 +702,7 @@ private struct StorageSystemCategoryRows: View {
 
         SettingsPageLink(page: .featureGuide, title: "使用说明与功能百科", systemImage: "book.fill")
 
-        settingsActionRow("Coda AI 助手", icon: "sparkles", trailing: aiAssistant.connectionState.canCallRemote ? "BYOK" : "离线秒答") {
+        settingsActionRow("Coda AI 助手", icon: "sparkles", trailing: aiAssistant.settingsTrailingBadge) {
             aiAssistant.isSheetPresented = true
         }
 

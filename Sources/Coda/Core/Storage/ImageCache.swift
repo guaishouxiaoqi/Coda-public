@@ -4,6 +4,18 @@ import ImageIO
 import os
 import SwiftUI
 
+extension URL {
+    /// Returns `true` when a signed ByteDance/Qishui image URL's `x-expires` timestamp has passed.
+    var isExpiredByteDanceImageURL: Bool {
+        guard let components = URLComponents(url: self, resolvingAgainstBaseURL: false),
+              let rawExpires = components.queryItems?.first(where: { $0.name.lowercased() == "x-expires" })?.value,
+              let expires = TimeInterval(rawExpires), expires > 0 else {
+            return false
+        }
+        return expires < Date().timeIntervalSince1970
+    }
+}
+
 /// Two-tier (memory + disk) image cache with in-flight request coalescing.
 actor ImageCache {
     static let shared = ImageCache()
@@ -44,13 +56,12 @@ actor ImageCache {
         self.maximumDiskBytes = max(0, maximumDiskBytes)
         self.now = now
         #if os(macOS)
-        // Keep covers across an aggregated multi-platform recommendation page
-        // and large playlists resident so scrolling back and forth never thrashes disk/decode.
-        memory.countLimit = 2_000
-        memory.totalCostLimit = 192 * 1024 * 1024
+        // Balanced macOS memory cap: fast playlist scrolling without multi-GB RAM spikes.
+        memory.countLimit = 800
+        memory.totalCostLimit = 112 * 1024 * 1024
         #else
-        memory.countLimit = 300
-        memory.totalCostLimit = 64 * 1024 * 1024
+        memory.countLimit = 260
+        memory.totalCostLimit = 56 * 1024 * 1024
         #endif
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
@@ -63,9 +74,11 @@ actor ImageCache {
     /// Surface local pixels before waiting for a larger version. The returned
     /// image still prefers the requested resolution, including after reconnect.
     func image(for url: URL, onCachedImage: CachedImageHandler? = nil) async -> PlatformImage? {
+        if url.isLikedPlaylistCover {
+            return await image(for: url.removingLikedPlaylistCoverMarker, onCachedImage: onCachedImage)
+        }
         if let cached = cachedImage(for: url) { return cached }
         guard !Task.isCancelled else { return nil }
-        if url.isLikedPlaylistCover { return await likedPlaylistCover(for: url, onCachedImage: onCachedImage) }
         let key = url.absoluteString
         let sourceURL = url.imageSourceURL
         let requestGeneration = generation
@@ -107,6 +120,13 @@ actor ImageCache {
             }
             let stale = resident?.image ?? exact ?? offline ?? preview
             var request = URLRequest(url: sourceURL)
+            request.setValue(
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15",
+                forHTTPHeaderField: "User-Agent"
+            )
+            if let host = sourceURL.host?.lowercased(), String.isByteDanceImageHost(host) {
+                request.setValue("https://music.douyin.com/", forHTTPHeaderField: "Referer")
+            }
             if stale != nil { request.cachePolicy = .reloadIgnoringLocalCacheData }
             guard let (data, response) = try? await session.data(for: request),
                   (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
@@ -212,6 +232,7 @@ actor ImageCache {
             diskKeys.withLock { $0?.insert(name) }
             if let diskBytes { self.diskBytes = diskBytes - Int64(oldSize) + Int64(data.count) }
             if diskBytes.map({ $0 > maximumDiskBytes }) ?? true { try trimDisk() }
+            if directory == CodaPaths.imageCache { Task { @MainActor in StorageBudgetController.shared.requestCheck() } }
         } catch {
             // A failed disk write must not prevent displaying the fetched image.
             diskBytes = nil
@@ -297,7 +318,15 @@ actor ImageCache {
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
             return thumbnailLimit(for: url) == nil ? PlatformImage(data: data) : nil
         }
-        return platformImage(image)
+        let decoded = platformImage(image)
+        #if os(iOS)
+        // Pre-decompress scrolling list thumbnails off the main thread so Core Animation
+        // uploads GPU-ready bitmaps without first-draw hitches during 120Hz scrolling.
+        if let limit = thumbnailLimit(for: url), limit <= 360 {
+            return decoded.preparingForDisplay() ?? decoded
+        }
+        #endif
+        return decoded
     }
 
     private static func platformImage(_ image: CGImage) -> PlatformImage {
@@ -332,14 +361,15 @@ actor ImageCache {
         #endif
     }
 
+    private static let variantSizes = [1024, 768, 640, 512, 384, 256, 160, 128, 120, 96, 80, 64, 48]
+
     @concurrent private nonisolated func cachedVariant(for url: URL) async -> PlatformImage? {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               components.queryItems?.contains(where: { $0.name == "param" }) == true else { return nil }
         let otherItems = components.queryItems?.filter { $0.name != "param" } ?? []
         // Sizes used by app surfaces, including existing on-disk caches from
         // before cross-size fallback. Probe largest first without a disk scan.
-        let sizes = [1024, 768, 640, 512, 384, 256, 160, 128, 120, 96, 80, 64, 48]
-        for size in [nil] + sizes.map(Optional.some) {
+        for size in [nil] + Self.variantSizes.map(Optional.some) {
             components.queryItems = otherItems + (size.map { [URLQueryItem(name: "param", value: "\($0)y\($0)")] } ?? [])
             if components.queryItems?.isEmpty == true { components.queryItems = nil }
             guard let candidate = components.url, candidate != url else { continue }
@@ -349,6 +379,31 @@ actor ImageCache {
             if let image = await diskImage(for: key, requestedURL: url) { return image }
         }
         return nil
+    }
+
+    /// Keep downloaded artwork, the current queue's covers and in-flight requests.
+    /// OfflineMetadataStore holds independent, non-evictable offline originals.
+    func trimForBudget(bytes: Int64, sparing urls: Set<URL>) -> Bool {
+        guard let root = StorageBudgetDirectory(directory) else { return false }
+        var protected = Set(inflight.keys.compactMap { URL(string: $0) }.map { Self.cacheKey(for: $0.imageSourceURL) })
+        for url in urls {
+            guard !Task.isCancelled else { return false }
+            protected.insert(Self.cacheKey(for: url.imageSourceURL))
+            guard var parts = URLComponents(url: url.imageSourceURL, resolvingAgainstBaseURL: false) else { continue }
+            let base = parts.queryItems?.filter { $0.name != "param" } ?? []
+            for size in [0] + Self.variantSizes {
+                parts.queryItems = size == 0 ? (base.isEmpty ? nil : base)
+                    : base + [URLQueryItem(name: "param", value: "\(size)y\(size)")]
+                if let variant = parts.url { protected.insert(Self.cacheKey(for: variant)) }
+            }
+        }
+        let removed = root.trim(bytes: bytes, before: Date().addingTimeInterval(-600)) {
+            $0.count == 32 && $0.allSatisfy(\.isHexDigit) && !protected.contains($0)
+        }
+        guard !removed.isEmpty else { return false }
+        diskBytes = nil
+        diskKeys.withLock { keys in for item in removed { keys?.remove(item.name) } }
+        return true
     }
 
     func usage() throws -> CacheUsage {
@@ -362,6 +417,10 @@ actor ImageCache {
 
     /// Existing views may finish loading their image, but requests started
     /// before the clear cannot refill either disk or memory caches afterwards.
+    func clearMemory() {
+        memory.removeAllObjects()
+    }
+
     func clear() throws {
         generation += 1
         diskBytes = 0
@@ -379,8 +438,9 @@ actor ImageCache {
     /// thread-safe). Returns nil unless the image is resident in memory; use
     /// `image(for:)` for disk/network loads.
     nonisolated func cachedImage(for url: URL) -> PlatformImage? {
+        let lookup = url.isLikedPlaylistCover ? url.removingLikedPlaylistCoverMarker : url
         // Hashing is only necessary for disk filenames, not hot row lookups.
-        guard let entry = memory.object(forKey: url.absoluteString as NSString), isFresh(entry.fetchedAt) else { return nil }
+        guard let entry = memory.object(forKey: lookup.absoluteString as NSString), isFresh(entry.fetchedAt) else { return nil }
         return entry.image
     }
 
@@ -412,6 +472,34 @@ struct CachedImageState {
     }
 }
 
+#if os(iOS)
+import UIKit
+
+public enum CodaMemoryPressure {
+    @MainActor private static var installed = false
+
+    @MainActor public static func installObservers() {
+        guard !installed else { return }
+        installed = true
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Task { await ImageCache.shared.clearMemory() }
+            RunLog.info(.performance, "收到系统内存告警，已清理内存图片缓存")
+        }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Task { await ImageCache.shared.clearMemory() }
+        }
+    }
+}
+#endif
+
 /// AsyncImage replacement backed by `ImageCache`, with a crossfade reveal.
 struct CachedAsyncImage<Placeholder: View>: View {
     let url: URL?
@@ -437,9 +525,9 @@ struct CachedAsyncImage<Placeholder: View>: View {
         // synchronously when the URL changes, before the new task runs.
         let image = imageState.image(for: url) ?? url.flatMap({ ImageCache.shared.cachedImage(for: $0) })
         ZStack {
-            // Without a crossfade the placeholder is fully covered once the
-            // cover is present; skip drawing it under every scrolling row.
-            if image == nil || animated {
+            // Only keep the placeholder mounted while the image is missing so loaded
+            // covers don't pay permanent background overdraw on every scrolled cell.
+            if image == nil {
                 placeholder()
             }
             if let image {

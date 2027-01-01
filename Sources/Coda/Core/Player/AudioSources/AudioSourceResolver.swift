@@ -29,11 +29,12 @@ enum AudioSourceResolver {
     }
 
     /// A platform's own interface.
-    static let sourceTimeout: TimeInterval = 10
+    static let sourceTimeout: TimeInterval = 8
     /// Imported scripts load, search and call their own servers in turn.
-    static let importedTimeout: TimeInterval = 25
+    /// Capped at 10s so an unresponsive source fails over quickly (Issue #40).
+    static let importedTimeout: TimeInterval = 10
     /// Qishui fetches and decrypts the whole file before it answers.
-    static let qishuiTimeout: TimeInterval = 20
+    static let qishuiTimeout: TimeInterval = 12
 
     /// How many winning streams that cannot be decrypted are set aside, one
     /// after another, before the song gives up.
@@ -56,7 +57,12 @@ enum AudioSourceResolver {
     /// The platforms the user has switched on, signed in or as a guest: the
     /// only ones asked for a stream. Tests replace it.
     nonisolated(unsafe) static var enabledPlatforms: @Sendable () async -> Set<MusicProvider> = {
-        await MainActor.run { Set(AggregateMode.shared.browsingProviders) }
+        await MainActor.run {
+            let settings = SettingsManager.shared
+            let browsing = AggregateMode.shared.browsingProviders
+            guard settings.customAudioSourceOrderEnabled else { return Set(browsing) }
+            return Set(browsing.filter { settings.isAudioSourcePlatformEnabled($0) })
+        }
     }
 
     /// The other enabled platforms, asked at once for a track; never the
@@ -66,12 +72,23 @@ enum AudioSourceResolver {
                                    purpose: Purpose = .playback) async -> [any AudioSource] {
         let origin = AudioSourceID(platform: query.origin)
         let enabled = await enabledPlatforms()
+        let customOrder: [String] = await MainActor.run {
+            let settings = SettingsManager.shared
+            return settings.customAudioSourceOrderEnabled ? settings.audioSourceOrder : []
+        }
         var usable: [any AudioSource] = []
         let plugins = await MainActor.run { PluginManager.shared.foreignAudioSources }
         for source in plugins + platformSources where source.id != origin && !excluded.contains(source.id) {
             if purpose == .prefetch, wholeFileSources.contains(source.id) { continue }
             if let platform = source.id.platform, !enabled.contains(platform) { continue }
             if await source.isAvailable() { usable.append(source) }
+        }
+        if !customOrder.isEmpty {
+            usable.sort { lhs, rhs in
+                let lRank = lhs.id.platform.map { AudioSourcePreferenceKey.rank(for: AudioSourcePreferenceKey.platform($0), order: customOrder) } ?? Int.max
+                let rRank = rhs.id.platform.map { AudioSourcePreferenceKey.rank(for: AudioSourcePreferenceKey.platform($0), order: customOrder) } ?? Int.max
+                return lRank < rRank
+            }
         }
         return usable
     }
@@ -136,7 +153,8 @@ enum AudioSourceResolver {
         let plugins = await MainActor.run { PluginManager.shared.foreignAudioSources }
         guard let source = (plugins + platformSources).first(where: { $0.id == id }) else { return [] }
         do {
-            return AudioQualityOption.unified(try await source.qualityOptions(AudioSourceQuery(track: track)))
+            let query = AudioSourceQuery(track: track)
+            return AudioQualityOption.unified(try await withTimeout(6) { try await source.qualityOptions(query) })
         } catch let restriction as PlaybackRestriction {
             throw restriction
         } catch {
@@ -310,11 +328,11 @@ actor AudioSourceFailureMemory {
 /// `slowGrace` seconds the race looks on for one that plays straight away.
 enum QualityRace {
     /// How long a ready answer below the expected tier waits for a better one.
-    static let window: TimeInterval = 6
+    static let window: TimeInterval = 4.0
     /// How long a ready answer that meets the tier waits for the spatial mix.
-    static let spatialWindow: TimeInterval = 3
+    static let spatialWindow: TimeInterval = 2.0
     /// How long a slow answer that meets the goal waits for a quick one.
-    static let slowGrace: TimeInterval = 2
+    static let slowGrace: TimeInterval = 1.2
     /// How much earlier than the race around it a nested race ends, so its
     /// best answer arrives while the outer race is still waiting.
     static let nestedLead: TimeInterval = 0.2

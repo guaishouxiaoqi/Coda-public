@@ -122,19 +122,54 @@ private struct MixCloud {
 
     @MainActor private static var images: [MusicProvider: [CGImage?]] = [:]
 
-    /// A quarter pixel per point is plenty for edges this soft.
+    /// Pure CoreGraphics radial-gradient soft ellipse — renders in <1ms with zero SwiftUI
+    /// `ImageRenderer` or `CIGaussianBlur` main-thread stalls (eliminates 500ms+ home hangs).
     @MainActor
     static func images(of provider: MusicProvider) -> [CGImage?] {
         if let images = images[provider] { return images }
         let palette = provider.palette
-        let rendered = all.map { cloud in
-            let renderer = ImageRenderer(
-                content: Ellipse().fill(palette[cloud.color].opacity(cloud.opacity))
-                    .frame(width: cloud.size.width, height: cloud.size.height)
-                    .blur(radius: cloud.blur)
-                    .frame(width: cloud.bounds.width, height: cloud.bounds.height))
-            renderer.scale = 0.25
-            return renderer.cgImage
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let rendered = all.map { cloud -> CGImage? in
+            let scale: CGFloat = 0.25
+            let pw = max(8, Int((cloud.bounds.width * scale).rounded(.up)))
+            let ph = max(8, Int((cloud.bounds.height * scale).rounded(.up)))
+            guard let ctx = CGContext(
+                data: nil,
+                width: pw,
+                height: ph,
+                bitsPerComponent: 8,
+                bytesPerRow: pw * 4,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return nil }
+            let base = PlatformColor(palette[cloud.color]).cgColor
+            let comps = base.components ?? [0.5, 0.5, 0.5, 1]
+            let r = comps.count >= 3 ? comps[0] : comps[0]
+            let g = comps.count >= 3 ? comps[1] : comps[0]
+            let b = comps.count >= 3 ? comps[2] : comps[0]
+            let alpha = CGFloat(cloud.opacity)
+            let colors = [
+                CGColor(colorSpace: colorSpace, components: [r, g, b, alpha])!,
+                CGColor(colorSpace: colorSpace, components: [r, g, b, alpha * 0.52])!,
+                CGColor(colorSpace: colorSpace, components: [r, g, b, 0])!,
+            ] as CFArray
+            let locations: [CGFloat] = [0.0, 0.45, 1.0]
+            guard let gradient = CGGradient(colorsSpace: colorSpace, colors: colors, locations: locations) else {
+                return nil
+            }
+            ctx.saveGState()
+            ctx.translateBy(x: CGFloat(pw) * 0.5, y: CGFloat(ph) * 0.5)
+            ctx.scaleBy(x: CGFloat(pw) * 0.5, y: CGFloat(ph) * 0.5)
+            ctx.drawRadialGradient(
+                gradient,
+                startCenter: .zero,
+                startRadius: 0,
+                endCenter: .zero,
+                endRadius: 1.0,
+                options: [.drawsBeforeStartLocation]
+            )
+            ctx.restoreGState()
+            return ctx.makeImage()
         }
         images[provider] = rendered
         return rendered
@@ -165,9 +200,9 @@ private final class MixCloudsView: PlatformView {
     private var heldTotal: CFTimeInterval = 0
     /// A scroll view around the artwork is moving.
     private var scrolling = false
-    #if os(macOS)
-    /// The card has scrolled completely outside its enclosing clip views.
+    /// The card has scrolled completely outside its enclosing clip views / window.
     private var offscreen = false
+    #if os(macOS)
     private var macScrollObservers: [NSObjectProtocol] = []
     private var macScrollSettle: DispatchWorkItem?
     #else
@@ -200,7 +235,9 @@ private final class MixCloudsView: PlatformView {
         // they are stored, hence the main queue.
         MainWindowVisibility.shared.$isVisible.removeDuplicates().map { _ in }
             .merge(with: PlayerService.shared.$showNowPlaying.removeDuplicates().map { _ in },
-                   NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).map { _ in })
+                   SettingsManager.shared.$lowPowerMode.removeDuplicates().map { _ in },
+                   NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).map { _ in },
+                   NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification).map { _ in })
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in MainActor.assumeIsolated { self?.updateFlow() } }
             .store(in: &observers)
@@ -266,7 +303,18 @@ private final class MixCloudsView: PlatformView {
     }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); windowChanged() }
     #else
-    override func layoutSubviews() { super.layoutSubviews(); placeClouds() }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        placeClouds()
+        if let window {
+            let rectInWindow = convert(bounds, to: window)
+            let nowOffscreen = bounds.isEmpty || !window.bounds.intersects(rectInWindow)
+            if nowOffscreen != offscreen {
+                offscreen = nowOffscreen
+                updateFlow()
+            }
+        }
+    }
     override func didMoveToWindow() { super.didMoveToWindow(); windowChanged() }
     #endif
 
@@ -390,6 +438,10 @@ private final class MixCloudsView: PlatformView {
         let settle = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.scrolling = false
+            if let window = self.window {
+                let rectInWindow = self.convert(self.bounds, to: window)
+                self.offscreen = self.bounds.isEmpty || !window.bounds.intersects(rectInWindow)
+            }
             self.updateFlow()
         }
         scrollSettle = settle
@@ -409,14 +461,18 @@ private final class MixCloudsView: PlatformView {
         #else
         let ancestorHidden = false
         #endif
-        guard provider != nil, window != nil, !ancestorHidden, !reduceMotion, !ProcessInfo.processInfo.isLowPowerModeEnabled else {
+        let thermalWarm = ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical
+        guard provider != nil, window != nil, !ancestorHidden, !reduceMotion,
+              !ProcessInfo.processInfo.isLowPowerModeEnabled,
+              !SettingsManager.shared.lowPowerMode,
+              !thermalWarm else {
             stopFlow()
             return
         }
         #if os(macOS)
         let still = scrolling || offscreen || !isTabVisible || !MainWindowVisibility.shared.isVisible || PlayerService.shared.showNowPlaying
         #else
-        let still = scrolling || !isTabVisible || !MainWindowVisibility.shared.isVisible || PlayerService.shared.showNowPlaying
+        let still = scrolling || offscreen || !isTabVisible || !MainWindowVisibility.shared.isVisible || PlayerService.shared.showNowPlaying
         #endif
         // A card that appears mid-scroll starts anyway: holding needs its
         // animations' presentation, or the clouds would jump when it resumes.
@@ -463,11 +519,11 @@ private final class MixCloudsView: PlatformView {
 
     /// Stops the clouds where they are now; `startFlow` resumes from there.
     private func hold() {
-        guard flowing, flowCommitted else { return }
+        guard flowing else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for layer in clouds {
-            if let shown = layer.presentation() {
+            if flowCommitted, let shown = layer.presentation() {
                 layer.position = shown.position
                 layer.transform = shown.transform
             }

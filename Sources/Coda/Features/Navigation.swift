@@ -63,7 +63,16 @@ struct OpenDestinationAction: Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.router === rhs.router }
 }
 
+private struct IsRecommendationSurfaceKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
+    var isRecommendationSurface: Bool {
+        get { self[IsRecommendationSurfaceKey.self] }
+        set { self[IsRecommendationSurfaceKey.self] = newValue }
+    }
+
     var popDestination: EnvironmentAction? {
         get { self[PopDestinationKey.self] }
         set { self[PopDestinationKey.self] = newValue }
@@ -135,6 +144,7 @@ enum SidebarItem: Hashable {
     case home
     case fm
     case search
+    case social
     case account
     case settings
     case likedSongs
@@ -163,6 +173,7 @@ enum Destination: Hashable {
     case playRanking
     case listeningReport
     case collections
+    case recentCollections
     case librarySection(LibrarySection)
     case cloud
     case search(String)
@@ -171,6 +182,12 @@ enum Destination: Hashable {
     case exploreCategory(String)
     case aggregate(AggregatePage)
     case platformPlaylists(MusicProvider)
+    case neteasePodcasts
+    case neteasePodcast(NeteasePodcastRadio)
+    case mergedCollection
+    case socialFeed
+    case socialUser(SocialUser)
+    case socialPlaylist(SocialPlaylistSummary)
 }
 
 extension Destination {
@@ -286,6 +303,8 @@ struct DestinationsModifier: ViewModifier {
             ListeningReportView()
         case .collections:
             CollectionsView()
+        case .recentCollections:
+            RecentCollectionsView()
         case .librarySection(let section):
             LibrarySectionView(section: section)
         case .cloud:
@@ -302,6 +321,18 @@ struct DestinationsModifier: ViewModifier {
             AggregatePageView(page: page)
         case .platformPlaylists(let provider):
             PlatformPlaylistsView(provider: provider)
+        case .neteasePodcasts:
+            NeteasePodcastsPageView()
+        case .neteasePodcast(let radio):
+            NeteasePodcastDetailView(radio: radio)
+        case .mergedCollection:
+            MergedCollectionDetailView()
+        case .socialFeed:
+            SocialFeedView()
+        case .socialUser(let user):
+            SocialUserProfileView(initialUser: user)
+        case .socialPlaylist(let playlist):
+            SocialPlaylistView(playlist: playlist)
         }
     }
 }

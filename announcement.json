@@ -1,0 +1,54 @@
+{
+  "id": "2026-12-31-v174-release",
+  "enabled": true,
+  "badge": "新版本 · v1.7.4",
+  "title": "Coda 7obu 增强版 v1.7.4（Apple 端）已发布",
+  "message": "Coda 7obu 增强版 v1.7.4（iOS / iPadOS / macOS · Build 147）现已在 GitHub 正式发布！本次带来大量实用新功能，并完成全面修复与桌面提速：\n\n【新增功能】\n• 跨平台音乐社交：搜索页常驻「用户」、动态广场、跨平台个人主页与关注同步\n• 跨平台缓存与下载复用 + 歌单批量「缓存转本地」\n• 音源优选顺序 & 歌词优选顺序独立拖拽页\n• 全站 A–Z 字母索引快跳 + 歌手艺术字 Logo / 简介 / 最新发布\n• 流程化 8 大分组设置页与播放页功能栏精简编辑器\n• iOS 控制中心与锁屏歌单快捷推荐、动态封面蜂窝省流、汽水时长/偏好双向同步\n• macOS 桌面 4 项新功能：桌面歌词鼠标穿透、触控板微调进度/音量、独立全屏空间、自定义下载目录与迁移\n\n【重要修复与提速】\n• 修复启动竞态死锁闪退（#79）\n• Folia 动态歌词修复横向溢出与上下黑边，恢复 100% 贴边全屏\n• macOS 桌面专项提速，消除主线程卡顿与无效重绘，切页更跟手\n• 修复 100% CPU 死循环、Safari 底栏遮挡与上滑误弹键盘、流媒体缓存 OOM 防护、手动切音质保护、短打断智能恢复、歌词缓存误判及自定义字体状态隔离（#74）\n\n更新前建议在设置中备份，遇到新问题欢迎随时在 GitHub 反馈！",
+  "ctaTitle": "下载 Coda 苹果版 v1.7.4（iOS / Mac）",
+  "ctaURL": "https://github.com/91vrvd/Coda/releases/tag/v1.7.4",
+  "secondaryCTATitle": "下载 Coda Win / 安卓版",
+  "secondaryCTAURL": "https://github.com/91vrvd/Coda-CrossPlatform/releases/latest",
+  "dismissTitle": "我知道了",
+  "actions": [
+    {
+      "title": "下载 Coda 苹果版 v1.7.4（iOS / Mac）",
+      "url": "https://github.com/91vrvd/Coda/releases/tag/v1.7.4",
+      "icon": "arrow.down.circle.fill",
+      "style": "primary",
+      "dismissOnTap": false
+    },
+    {
+      "title": "下载 Coda Win / 安卓版",
+      "url": "https://github.com/91vrvd/Coda-CrossPlatform/releases/latest",
+      "icon": "desktopcomputer",
+      "style": "secondary",
+      "dismissOnTap": false
+    },
+    {
+      "title": "有问题发给 GitHub（持续修复）",
+      "url": "https://github.com/91vrvd/Coda/issues",
+      "icon": "exclamationmark.bubble.fill",
+      "style": "subtle",
+      "dismissOnTap": false
+    },
+    {
+      "title": "下载青译翻译（iPhone 离线翻译）",
+      "url": "https://github.com/91vrvd/qingyi/releases/latest",
+      "icon": "globe",
+      "style": "subtle",
+      "dismissOnTap": false
+    },
+    {
+      "title": "下载三星计算器（iPhone 离线计算器）",
+      "url": "https://github.com/91vrvd/samsung-calculator-ios/releases/latest",
+      "icon": "plus.forwardslash.minus",
+      "style": "subtle",
+      "dismissOnTap": false
+    }
+  ],
+  "imageURL": "",
+  "minVersion": "",
+  "maxVersion": "",
+  "expiresAt": "",
+  "showOnce": true
+}

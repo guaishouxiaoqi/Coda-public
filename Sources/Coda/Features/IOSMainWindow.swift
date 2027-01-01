@@ -1,6 +1,343 @@
+import Combine
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
+
+struct IOSBottomBarLayoutPlan: Equatable, Sendable {
+    let usesCustomBottomBar: Bool
+    let hidesNativeTabBar: Bool
+    let enablesNativeMiniPlayerAccessory: Bool
+    let enablesNativeScrollMinimize: Bool
+    let rendersSafariCompactBar: Bool
+    let rendersAppleMusicIntegratedBar: Bool
+    let customBottomBarClearance: CGFloat
+
+    static func resolve(
+        style: IOSBottomBarStyle,
+        enhancedFeaturesEnabled: Bool,
+        scrollCollapseEnabled: Bool,
+        isIOS26OrLater: Bool,
+        isPhone: Bool,
+        isPhoneLandscape: Bool
+    ) -> IOSBottomBarLayoutPlan {
+        let effectiveStyle: IOSBottomBarStyle = (isPhone && !isPhoneLandscape && enhancedFeaturesEnabled) ? style : .native
+        let usesCustom: Bool
+        switch effectiveStyle {
+        case .native:
+            usesCustom = false
+        case .safariCompact, .appleMusicIntegrated:
+            usesCustom = true
+        }
+        let hidesNative = isPhoneLandscape || usesCustom
+        let enablesAccessory = !isPhoneLandscape && !usesCustom
+        let enablesNativeMinimize = false
+        let rendersSafari = !isPhoneLandscape && effectiveStyle == .safariCompact
+        let rendersIntegrated = !isPhoneLandscape && effectiveStyle == .appleMusicIntegrated
+        let clearance: CGFloat
+        switch effectiveStyle {
+        case .native: clearance = 0
+        case .safariCompact: clearance = 74
+        case .appleMusicIntegrated: clearance = 126
+        }
+        return IOSBottomBarLayoutPlan(
+            usesCustomBottomBar: usesCustom,
+            hidesNativeTabBar: hidesNative,
+            enablesNativeMiniPlayerAccessory: enablesAccessory,
+            enablesNativeScrollMinimize: enablesNativeMinimize,
+            rendersSafariCompactBar: rendersSafari,
+            rendersAppleMusicIntegratedBar: rendersIntegrated,
+            customBottomBarClearance: clearance
+        )
+    }
+}
 
 #if os(iOS)
+private struct PlaybackActivityCleanup: ViewModifier {
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content
+            .task {
+                PlaybackLiveActivityCleanup.endAllNow()
+            }
+            .onChange(of: scenePhase) { phase in
+                guard phase != .active else { return }
+                Task { @MainActor in
+                    PlaybackLiveActivityCleanup.endAllNow()
+                }
+            }
+    }
+}
+
+/// Draws the playback fraction in Coda's foreground UI; this view never requests an ActivityKit activity.
+@MainActor
+private struct DynamicIslandProgressRingOverlay: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var player = PlayerService.shared
+    @ObservedObject private var clock = PlayerService.shared.clock
+    @ObservedObject private var settings = SettingsManager.shared
+
+#if DEBUG
+    @State private var testPlaybackDidEnterBackground = false
+
+    private var usesUITestPlayback: Bool {
+        ProcessInfo.processInfo.arguments.contains("-codaUITest.progressRingPlayback")
+            && !testPlaybackDidEnterBackground
+    }
+
+    private var usesUITestPausedPlayback: Bool {
+        ProcessInfo.processInfo.arguments.contains("-codaUITest.progressRingPaused")
+    }
+
+    private var usesUITestPlayingState: Bool {
+        usesUITestPlayback && !usesUITestPausedPlayback
+    }
+#else
+    private var usesUITestPlayback: Bool { false }
+    private var usesUITestPlayingState: Bool { false }
+#endif
+
+    private static let lineWidth: CGFloat = 2.5
+    private static let padding: CGFloat = 3 + lineWidth / 2
+    private static let rainbow = [
+        Color.red, Color.orange, Color.yellow, Color.green,
+        Color.cyan, Color.blue, Color.purple, Color.pink, Color.red
+    ]
+
+    private var playbackDuration: TimeInterval {
+#if DEBUG
+        if usesUITestPlayback, player.currentTrack == nil { return 180 }
+#endif
+        return player.duration
+    }
+
+    private var playbackProgress: TimeInterval {
+#if DEBUG
+        if usesUITestPlayback, player.currentTrack == nil { return 42 }
+#endif
+        return clock.progress
+    }
+
+    private var progressFraction: Double {
+        guard playbackDuration.isFinite, playbackDuration > 0,
+              playbackProgress.isFinite else { return 0 }
+        return min(max(playbackProgress / playbackDuration, 0), 1)
+    }
+
+    private var eligibilityResult: CodaPlaybackProgressRingEligibility {
+        CodaPlaybackProgressRingEligibility.evaluate(
+            featureEnabled: settings.dynamicIslandProgressRingEnabled,
+            hasTrack: player.currentTrack != nil || usesUITestPlayback,
+            isPlaying: player.isPlaying || usesUITestPlayingState,
+            isAppActive: scenePhase == .active
+        )
+    }
+
+    private var isEligible: Bool {
+        eligibilityResult.isEligible && playbackDuration.isFinite && playbackDuration > 0
+    }
+
+    private var eligibilityDiagnostic: String {
+        guard eligibilityResult.isEligible else {
+            return "eligibility=\(eligibilityResult)"
+        }
+        guard playbackDuration.isFinite, playbackDuration > 0 else {
+            return "eligibility=invalid-duration"
+        }
+        return "eligibility=eligible"
+    }
+
+    private var featureEnabledDiagnostic: String {
+        "featureEnabled=\(settings.dynamicIslandProgressRingEnabled ? "true" : "false")"
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let eligible = isEligible
+            let resolution: (frame: CGRect?, diagnostic: String) = eligible
+                ? islandFrame(in: geometry)
+                : (nil, "geometry=skipped")
+            ZStack(alignment: .topLeading) {
+                if eligible, let cutout = resolution.frame {
+                    let ringFrame = cutout.insetBy(dx: -Self.padding, dy: -Self.padding)
+                    ZStack {
+                        Capsule()
+                            .stroke(Color.white.opacity(0.20), lineWidth: Self.lineWidth)
+                        Capsule()
+                            .trim(from: 0, to: max(progressFraction, 0.004))
+                            .stroke(
+                                AngularGradient(gradient: Gradient(colors: Self.rainbow), center: .center),
+                                style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round)
+                            )
+                    }
+                    .frame(width: ringFrame.width, height: ringFrame.height)
+                    .position(x: ringFrame.midX, y: ringFrame.midY)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityIdentifier("dynamicIslandProgressRingOverlay")
+                    .accessibilityLabel("灵动岛播放进度")
+                    .accessibilityValue("\(Int(progressFraction * 100))%")
+                }
+#if DEBUG
+                Text("\(featureEnabledDiagnostic); \(eligibilityDiagnostic); \(resolution.diagnostic)")
+                    .font(.system(size: 1))
+                    .foregroundStyle(.clear)
+                    .frame(width: 1, height: 1, alignment: .topLeading)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityIdentifier("dynamicIslandProgressRingDiagnostics")
+                    .accessibilityLabel("\(featureEnabledDiagnostic); \(eligibilityDiagnostic); \(resolution.diagnostic)")
+#endif
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .onChange(of: scenePhase) { phase in
+#if DEBUG
+            if phase != .active,
+               ProcessInfo.processInfo.arguments.contains("-codaUITest.progressRingPlayback") {
+                testPlaybackDidEnterBackground = true
+            }
+#endif
+        }
+    }
+
+    /// Uses the fixed hardware exclusion shape, not the variable, system-owned Now Playing expansion.
+    /// iOS doesn't expose a public API to read or change the system island's expanded/collapsed state.
+    private func islandFrame(in geometry: GeometryProxy) -> (frame: CGRect?, diagnostic: String) {
+        guard let scene = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.keyWindow != nil }),
+              let window = scene.keyWindow else { return (nil, "window=missing-key-window-scene") }
+        let screen = scene.screen
+        let exclusionSelector = NSSelectorFromString("_exclusionArea")
+        let rectSelector = NSSelectorFromString("rect")
+        guard screen.responds(to: exclusionSelector) else {
+            return (nil, "geometry=exclusion-selector-unavailable")
+        }
+        guard let shape = screen.value(forKey: "_exclusionArea") as AnyObject? else {
+            return (nil, "geometry=exclusion-area-nil")
+        }
+        guard shape.responds(to: rectSelector) else {
+            return (nil, "geometry=rect-selector-unavailable type=\(type(of: shape))")
+        }
+        guard let rawRect = shape.value(forKey: "rect") else {
+            return (nil, "geometry=rect-value-nil")
+        }
+        guard let exclusionValue = rawRect as? NSValue else {
+            return (nil, "geometry=rect-not-nsvalue type=\(type(of: rawRect))")
+        }
+        let cutout = exclusionValue.cgRectValue
+        guard cutout.minY > 4 else { return (nil, "geometry=cutout-y-filter frame=\(cutout)") }
+        guard cutout.width > cutout.height * 2 else {
+            return (nil, "geometry=cutout-aspect-filter frame=\(cutout)")
+        }
+        guard cutout.height > 20, cutout.height < 50 else {
+            return (nil, "geometry=cutout-height-filter frame=\(cutout)")
+        }
+        let portraitBounds = screen.fixedCoordinateSpace.bounds
+        guard cutout.width < 220 else { return (nil, "geometry=cutout-width-filter frame=\(cutout)") }
+        guard abs(cutout.midX - portraitBounds.midX) < 24 else {
+            return (nil, "geometry=cutout-center-filter frame=\(cutout) bounds=\(portraitBounds)")
+        }
+        let inWindow = window.convert(cutout, from: screen.fixedCoordinateSpace)
+        let geometryOrigin = geometry.frame(in: .global).origin
+        let localFrame = inWindow.offsetBy(dx: -geometryOrigin.x, dy: -geometryOrigin.y)
+        guard localFrame.intersects(CGRect(origin: .zero, size: geometry.size)) else {
+            return (nil, "geometry=outside-overlay frame=\(localFrame) overlay=\(geometry.size) origin=\(geometryOrigin)")
+        }
+        let ringFrame = localFrame.insetBy(dx: -Self.padding, dy: -Self.padding)
+#if DEBUG
+        let ringPaintFrame = ringFrame.insetBy(dx: -Self.lineWidth / 2, dy: -Self.lineWidth / 2)
+        let diagnostic = "geometry=ready; cutoutFrame=\(Self.diagnosticFrame(localFrame)); ringFrame=\(Self.diagnosticFrame(ringFrame)); ringPaintFrame=\(Self.diagnosticFrame(ringPaintFrame)); ringInset=\(Self.padding); strokeWidth=\(Self.lineWidth)"
+#else
+        let diagnostic = "geometry=ready"
+#endif
+        return (localFrame, diagnostic)
+    }
+
+#if DEBUG
+    private static func diagnosticFrame(_ frame: CGRect) -> String {
+        String(
+            format: "%.2f|%.2f|%.2f|%.2f",
+            locale: Locale(identifier: "en_US_POSIX"),
+            frame.minX, frame.minY, frame.width, frame.height
+        )
+    }
+#endif
+}
+
+@MainActor
+private final class IOSRootAccountSession: ObservableObject {
+    static let shared = IOSRootAccountSession()
+    @Published private(set) var sessionRevision: UUID
+
+    private init() {
+        let account = AccountStore.shared
+        sessionRevision = account.sessionRevision
+        account.$sessionRevision.removeDuplicates().assign(to: &$sessionRevision)
+    }
+}
+
+/// Focused root settings slice so unrelated SettingsManager writes (EQ, Bluetooth,
+/// custom sources, chorus timing, etc.) never re-diff the entire iOS TabView tree.
+@MainActor
+private final class IOSRootChromeSettings: ObservableObject {
+    static let shared = IOSRootChromeSettings()
+    @Published private(set) var appearance: AppAppearance
+    @Published private(set) var enhancedFeaturesEnabled: Bool
+    @Published private(set) var iosBottomBarStyle: IOSBottomBarStyle
+    @Published private(set) var safariBarScrollCollapseEnabled: Bool
+    @Published private(set) var showMainWindowAmbientBackground: Bool
+    @Published private(set) var mainWindowAmbientBackgroundIntensity: Double
+    @Published private(set) var lowPowerMode: Bool
+    @Published private(set) var keepNowPlayingAwake: Bool
+
+    private init() {
+        let s = SettingsManager.shared
+        appearance = s.appearance
+        enhancedFeaturesEnabled = s.enhancedFeaturesEnabled
+        iosBottomBarStyle = s.iosBottomBarStyle
+        safariBarScrollCollapseEnabled = s.safariBarScrollCollapseEnabled
+        showMainWindowAmbientBackground = s.showMainWindowAmbientBackground
+        mainWindowAmbientBackgroundIntensity = s.mainWindowAmbientBackgroundIntensity
+        lowPowerMode = s.lowPowerMode
+        keepNowPlayingAwake = s.keepNowPlayingAwake
+
+        s.$appearance.removeDuplicates().assign(to: &$appearance)
+        s.$enhancedFeaturesEnabled.removeDuplicates().assign(to: &$enhancedFeaturesEnabled)
+        s.$iosBottomBarStyle.removeDuplicates().assign(to: &$iosBottomBarStyle)
+        s.$safariBarScrollCollapseEnabled.removeDuplicates().assign(to: &$safariBarScrollCollapseEnabled)
+        s.$showMainWindowAmbientBackground.removeDuplicates().assign(to: &$showMainWindowAmbientBackground)
+        s.$mainWindowAmbientBackgroundIntensity.removeDuplicates().assign(to: &$mainWindowAmbientBackgroundIntensity)
+        s.$lowPowerMode.removeDuplicates().assign(to: &$lowPowerMode)
+        s.$keepNowPlayingAwake.removeDuplicates().assign(to: &$keepNowPlayingAwake)
+    }
+}
+
+private struct IOSAmbientBackgroundLayer: View {
+    @ObservedObject var artworkStore: NowPlayingArtworkStore
+    @ObservedObject private var rootSettings = IOSRootChromeSettings.shared
+
+    var body: some View {
+        if rootSettings.showMainWindowAmbientBackground {
+            MainWindowAmbientBackground(
+                colors: artworkStore.colors,
+                intensity: rootSettings.mainWindowAmbientBackgroundIntensity
+            )
+            .ignoresSafeArea()
+        }
+    }
+}
+
+private struct IOSUpdaterSheetModifier: ViewModifier {
+    @ObservedObject private var updater = IOSUpdater.shared
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $updater.showSheet) {
+            IOSUpdaterSheet()
+        }
+    }
+}
 enum IPadChrome {
     case native
     case legacy
@@ -794,6 +1131,21 @@ private struct CoverRotationBackdrop: UIViewControllerRepresentable {
     }
 }
 
+@MainActor
+public final class IOSAppRootAppearance: ObservableObject {
+    public static let shared = IOSAppRootAppearance()
+    @Published public private(set) var colorScheme: ColorScheme?
+
+    private init() {
+        let settings = SettingsManager.shared
+        colorScheme = settings.appearance.colorScheme
+        settings.$appearance
+            .map(\.colorScheme)
+            .removeDuplicates()
+            .assign(to: &$colorScheme)
+    }
+}
+
 public struct IOSMainWindow: View {
     @Environment(\.scenePhase) private var scenePhase
     // The root observes neither the player nor its chrome flags, so playback
@@ -804,11 +1156,14 @@ public struct IOSMainWindow: View {
     // land back with a flash in place of, the mini player. What follows the
     // flags reads them in the `PlayerChrome…` modifiers below.
     private var player: PlayerService { PlayerService.shared }
-    @StateObject private var account = AccountStore.shared
-    @StateObject private var settings = SettingsManager.shared
-    @StateObject private var toasts = ToastCenter.shared
-    @StateObject private var updater = IOSUpdater.shared
-    @StateObject private var artworkStore = NowPlayingArtworkStore()
+    private var account: AccountStore { AccountStore.shared }
+    private var settings: SettingsManager { SettingsManager.shared }
+    private var toasts: ToastCenter { ToastCenter.shared }
+    @ObservedObject private var accountSession = IOSRootAccountSession.shared
+    @ObservedObject private var rootSettings = IOSRootChromeSettings.shared
+    // Reference type stored in @State (not @StateObject) so artwork/palette loads
+    // never invalidate IOSMainWindow.body; only IOSAmbientBackgroundLayer & NowPlayingView observe it.
+    @State private var artworkStore = NowPlayingArtworkStore()
     @State private var pendingPlayerDestination: (() -> Void)?
     @State private var destinationRouter = DestinationRouter()
     @State private var loginRouter = ActionRouter()
@@ -821,23 +1176,64 @@ public struct IOSMainWindow: View {
         UIDevice.current.userInterfaceIdiom == .phone && verticalSizeClass == .compact
     }
 
+    private var activeBottomBarStyle: IOSBottomBarStyle {
+        guard UIDevice.current.userInterfaceIdiom == .phone,
+              !isPhoneLandscape,
+              rootSettings.enhancedFeaturesEnabled else {
+            return .native
+        }
+        return rootSettings.iosBottomBarStyle
+    }
+
+    private var bottomBarPlan: IOSBottomBarLayoutPlan {
+        let isIOS26: Bool = {
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) { return true }
+            #endif
+            return false
+        }()
+        return IOSBottomBarLayoutPlan.resolve(
+            style: rootSettings.iosBottomBarStyle,
+            enhancedFeaturesEnabled: rootSettings.enhancedFeaturesEnabled,
+            scrollCollapseEnabled: rootSettings.safariBarScrollCollapseEnabled,
+            isIOS26OrLater: isIOS26,
+            isPhone: UIDevice.current.userInterfaceIdiom == .phone,
+            isPhoneLandscape: isPhoneLandscape
+        )
+    }
+
+    private var usesCustomBottomBar: Bool {
+        bottomBarPlan.usesCustomBottomBar
+    }
+
+    private var customBottomBarClearance: CGFloat {
+        bottomBarPlan.customBottomBarClearance
+    }
+
     /// The app's intended scheme, read on this ancestor so the search-active
     /// tab environment can't invert it (#31).
     private var resolvedColorScheme: ColorScheme {
-        settings.appearance.colorScheme ?? systemColorScheme
+        rootSettings.appearance.colorScheme ?? systemColorScheme
     }
 
-    @State private var selectedTab: IOSTab = .home
+    @AppStorage(HostFeature.customNavigation.key) private var customNavigation = false
+    @AppStorage(NavigationPreferences.orderKey) private var tabOrder = NavigationPreferences.standard
+    private var orderedTabs: [GlassTabBar.Item] {
+        IOSTab.items(in: customNavigation ? tabOrder : NavigationPreferences.standard)
+    }
+    @State private var selectedTab: IOSTab = NavigationPreferences.launch()
     /// The tab the iOS 16–25 tab stack is moved to. Only the push animates; the pages
     /// themselves change at once, so nothing inside them drifts.
-    @State private var pagerTab: IOSTab = .home
+    @State private var pagerTab: IOSTab = NavigationPreferences.launch()
     /// The tab being pushed out while the next is pushed in (iOS 16–25 tab stack).
     @State private var leavingTab: IOSTab?
     @State private var slideCount = 0
     /// The iOS 26 TabView's own selection. A plain `@State` binding, like the one 0.1.4
     /// gave it: with the computed `tabSelection` the Now Playing zoom lost the mini
     /// player as its source (see `iOS26TabInterface`).
-    @State private var nativeTab: IOSTab = .home
+    @State private var nativeTab: IOSTab = NavigationPreferences.launch()
+    @State private var exploreFocus = false
+    @State private var exploreScrollToTopToken = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var showLogin = false
@@ -854,8 +1250,41 @@ public struct IOSMainWindow: View {
         case .light: .light
         case .dark: .dark
         }
+        func apply(to controller: UIViewController) {
+            // Leave intentionally dark full-screen player covers / sheets alone.
+            if controller.modalPresentationStyle == .overFullScreen || controller.modalPresentationStyle == .fullScreen {
+                controller.setNeedsStatusBarAppearanceUpdate()
+                return
+            }
+            if controller.overrideUserInterfaceStyle != style {
+                controller.overrideUserInterfaceStyle = style
+            }
+            controller.setNeedsStatusBarAppearanceUpdate()
+            for child in controller.children {
+                apply(to: child)
+            }
+            if let presented = controller.presentedViewController, !presented.isBeingDismissed {
+                apply(to: presented)
+            }
+        }
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
-            for window in scene.windows { window.overrideUserInterfaceStyle = style }
+            for window in scene.windows {
+                if window.overrideUserInterfaceStyle != style {
+                    window.overrideUserInterfaceStyle = style
+                }
+                if let root = window.rootViewController {
+                    if root.overrideUserInterfaceStyle != style {
+                        root.overrideUserInterfaceStyle = style
+                    }
+                    root.setNeedsStatusBarAppearanceUpdate()
+                    for child in root.children {
+                        apply(to: child)
+                    }
+                    if let presented = root.presentedViewController, !presented.isBeingDismissed {
+                        apply(to: presented)
+                    }
+                }
+            }
         }
     }
 
@@ -869,24 +1298,31 @@ public struct IOSMainWindow: View {
             .modifier(AddToPlaylistPresentation())
             .environmentObject(player)
             .environmentObject(account)
-        .onChange(of: account.sessionRevision) { _ in
+        .onChange(of: accountSession.sessionRevision) { _ in
             homePath = []; searchPath = []; libraryPath = []; iPadPath = []
         }
             .environmentObject(settings)
             .environmentObject(toasts)
             .environmentObject(artworkStore)
             .tint(Theme.accent)
-            .preferredColorScheme(settings.appearance.colorScheme)
+            .preferredColorScheme(rootSettings.appearance.colorScheme)
             // `.preferredColorScheme(nil)` does not reliably hand a fixed theme
-            // back to the system; set the windows' own style too.
-            .onAppear { Self.applyWindowStyle(settings.appearance) }
-            .onChange(of: settings.appearance) { Self.applyWindowStyle($0) }
+            // back to the system; set the windows' and root view controllers' styles too.
+            .onAppear { Self.applyWindowStyle(rootSettings.appearance) }
+            .onChange(of: rootSettings.appearance) { Self.applyWindowStyle($0) }
+            .onChange(of: scenePhase) { phase in
+                if phase == .active { Self.applyWindowStyle(rootSettings.appearance) }
+            }
             .environment(\.openLogin, loginRouter.action { showLogin = true })
             .environment(\.openDestination, destinationRouter.action(openDestination))
             .modifier(PlaybackLifecycle())
+            .modifier(PlaybackActivityCleanup())
+            .modifier(ReadingLayout())
             .modifier(PluginInterfaceHost())
-            .modifier(PlayerChromeGate { ScreenAwake(enabled: settings.keepNowPlayingAwake && $0) })
+            .modifier(PlayerChromeGate { ScreenAwake(enabled: !rootSettings.lowPowerMode && rootSettings.keepNowPlayingAwake && $0) })
             .task {
+                // Skip eager Metal shader warmup on launch when Low Power Mode is active.
+                guard !settings.lowPowerMode else { return }
                 // Prepare independently of authentication/download setup and page transitions.
                 _ = await ArtworkFlowRenderer.prepared()
             }
@@ -900,18 +1336,37 @@ public struct IOSMainWindow: View {
             .task(id: needsSharedArtwork) {
                 artworkStore.setArtworkNeeded(needsSharedArtwork)
             }
-            .sheet(isPresented: $updater.showSheet) {
-                IOSUpdaterSheet()
-            }
+            .onChange(of: rootSettings.iosBottomBarStyle) { _ in
+            SafariBarScrollController.shared.expand()
+        }
+        .onChange(of: rootSettings.safariBarScrollCollapseEnabled) { _ in
+            SafariBarScrollController.shared.expand()
+        }
+        .onChange(of: rootSettings.enhancedFeaturesEnabled) { _ in
+            SafariBarScrollController.shared.expand()
+        }
+            .modifier(IOSUpdaterSheetModifier())
             .loginSheet(isPresented: $showLogin)
+            .modifier(RootSettingsSheetModifier(openDestination: openDestination))
+            .modifier(PlayerChromeGate { QuickHubSheetModifier(enabled: !$0, player: player) })
+            .modifier(SongRecognitionHostModifier())
+            .modifier(CarPlayDynamicLyricsPromptModifier(player: player))
+            .background(TwoFingerLongPressHost {
+                StudioQuickHubController.shared.open()
+            })
             .modifier(FirstLaunchOnboarding())
+            .modifier(RemoteAnnouncementHost())
+            .modifier(MusicVideoPresentationHost())
             .modifier(PlayerChromeTopOverlay(toasts: toasts))
-            .animation(.spring(duration: 0.3), value: toasts.current)
+            .overlay { DynamicIslandProgressRingOverlay() }
+            .modifier(CrashReportPromptModifier())
+            .modifier(ListenTogetherHostModifier())
+            .background(CustomBackgroundWindowHost(isPhoneLandscape: isPhoneLandscape))
     }
 
     /// The player loads its own artwork; the shared copy serves the ambient background.
     private var needsSharedArtwork: Bool {
-        settings.showMainWindowAmbientBackground
+        rootSettings.showMainWindowAmbientBackground
     }
 
     @ViewBuilder
@@ -969,7 +1424,7 @@ public struct IOSMainWindow: View {
                     .environmentObject(toasts)
                     .environmentObject(artworkStore)
                     .tint(Theme.accent)
-                    .preferredColorScheme(settings.appearance.colorScheme)
+                    .preferredColorScheme(rootSettings.appearance.colorScheme)
                     .environment(\.openLogin, loginRouter.action { showLogin = true })
                     .environment(\.openDestination, destinationRouter.action(openDestination))
                     // iPadOS 16 does not keep scenePhase current inside a
@@ -988,6 +1443,11 @@ public struct IOSMainWindow: View {
     }
 
     private func finishPlayerDismissal() {
+        let appearance = rootSettings.appearance
+        Self.applyWindowStyle(appearance)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            Self.applyWindowStyle(appearance)
+        }
         // Only when a destination waits: writing even `nil` to this closure
         // state re-renders the window as the zoom lands (see `player` above).
         guard let destination = pendingPlayerDestination else { return }
@@ -1042,13 +1502,10 @@ public struct IOSMainWindow: View {
                     }
                 }
                 .overlay {
-                    if settings.showMainWindowAmbientBackground {
-                        MainWindowAmbientBackground(
-                            colors: artworkStore.colors,
-                            intensity: settings.mainWindowAmbientBackgroundIntensity
-                        )
-                        .ignoresSafeArea()
-                    }
+                    IOSAmbientBackgroundLayer(artworkStore: artworkStore)
+                }
+                .overlay(alignment: .bottom) {
+                    CustomBackgroundFloatingAdjustPanel()
                 }
         }
     }
@@ -1070,6 +1527,7 @@ public struct IOSMainWindow: View {
         .modifier(NowPlayingLoginPresenter())
         // The cover sits above the root overlay, so it shows toasts itself.
         .modifier(ToastOverlay())
+        .overlay { DynamicIslandProgressRingOverlay() }
     }
 
     @ViewBuilder
@@ -1085,44 +1543,86 @@ public struct IOSMainWindow: View {
             customTabInterface
             #endif
         }
+        .scrollContentBackground(CustomBackgroundStore.shared.isActive && !isPhoneLandscape ? .hidden : .automatic)
         .modifier(MiniPlayerAccessoryModifier(
             transitionNamespace: nowPlayingTransition,
-            isEnabled: !isPhoneLandscape
+            isEnabled: !isPhoneLandscape && !usesCustomBottomBar
         ))
     }
 
     #if compiler(>=6.2)
     @available(iOS 26.0, *)
     private var iOS26TabInterface: some View {
-        iOS26TabView
-            .tabBarMinimizeBehavior(.never)
-            // Turned, the tab bar gives way to `LandscapeChromeBar`. Neither is done with
-            // modifiers on the tabs themselves (`.toolbar(_:for: .tabBar)`,
-            // `.safeAreaInset`): with those in place the bar's bottom accessory stopped
-            // being found as the Now Playing zoom source, so the player grew out of, and
-            // shrank back into, the middle of the screen.
-            .contentMargins(.bottom, isPhoneLandscape ? LandscapeChromeBar.height : 0)
-            .background(NativeTabBarVisibility(hidesBar: isPhoneLandscape))
+        let plan = bottomBarPlan
+        let shouldMinimizeOnScroll = plan.enablesNativeScrollMinimize
+        let hidesNativeBar = plan.hidesNativeTabBar
+        return ZStack(alignment: .bottom) {
+            iOS26TabView
+                .tabBarMinimizeBehavior(shouldMinimizeOnScroll ? .onScrollDown : .never)
+                // Turned, the tab bar gives way to `LandscapeChromeBar`. Neither is done with
+                // modifiers on the tabs themselves (`.toolbar(_:for: .tabBar)`,
+                // `.safeAreaInset`): with those in place the bar's bottom accessory stopped
+                // being found as the Now Playing zoom source, so the player grew out of, and
+                // shrank back into, the middle of the screen.
+                .contentMargins(.bottom, isPhoneLandscape ? LandscapeChromeBar.height : plan.customBottomBarClearance)
+                .background(NativeTabBarVisibility(
+                    hidesBar: hidesNativeBar,
+                    styleToken: "\(hidesNativeBar)-\(shouldMinimizeOnScroll)-\(rootSettings.iosBottomBarStyle.rawValue)"
+                ))
+
+            if plan.rendersSafariCompactBar {
+                SafariCompactBottomBar(
+                    selectedTab: tabSelection,
+                    onReselect: popToRoot,
+                    transitionNamespace: nowPlayingTransition,
+                    onSwipeUpOpenSearch: {
+                        exploreFocus = false
+                        searchPath = []
+                        selectedTab = .search
+                        exploreScrollToTopToken &+= 1
+                    }
+                )
+                .padding(.bottom, 6)
+            } else if plan.rendersAppleMusicIntegratedBar {
+                AppleMusicIntegratedTabBar(
+                    selectedTab: tabSelection,
+                    onReselect: popToRoot,
+                    onOpenSearch: {
+                        exploreFocus = false
+                        searchPath = []
+                        exploreScrollToTopToken &+= 1
+                    },
+                    transitionNamespace: nowPlayingTransition
+                )
+                .padding(.bottom, 6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea(.keyboard, edges: .bottom)
+            }
+        }
     }
 
     @available(iOS 26.0, *)
     private var iOS26TabView: some View {
+        // Keep a plain `$nativeTab` binding so the iOS 26 Now Playing zoom
+        // keeps the mini player as its source.
         TabView(selection: $nativeTab) {
-            Tab("推荐", systemImage: "house", value: .home) {
-                tabStack(.home) { HomeView() }
-            }
-            // A regular tab: the search field lives in the page, not the bar,
-            // and the 精选 playlist shelves sit under it.
-            Tab("探索", systemImage: "safari", value: .search) {
-                tabStack(.search) { SearchView(query: "").id(account.sessionRevision) }
-            }
-            Tab(value: .library) {
-                tabStack(.library) { LibraryView(showLogin: $showLogin) }
-            } label: {
-                Label {
-                    Text("音乐库")
-                } icon: {
-                    Image(uiImage: LibraryStackIcon.tabBarImage)
+            ForEach(orderedTabs) { item in
+                Tab(value: item.tab) {
+                    switch item.tab {
+                    case .home: tabStack(.home) { HomeView() }
+                    case .search:
+                        tabStack(.search) {
+                            SearchView(query: "", focusRequested: $exploreFocus, scrollToTopToken: exploreScrollToTopToken).id(accountSession.sessionRevision)
+                        }
+                    case .library: tabStack(.library) { LibraryView(showLogin: $showLogin) }
+                    }
+                } label: {
+                    Label {
+                        Text(item.title)
+                    } icon: {
+                        if item.tab == .library { Image(uiImage: LibraryStackIcon.tabBarImage) }
+                        else { Image(systemName: item.icon) }
+                    }
                 }
             }
         }
@@ -1144,7 +1644,7 @@ public struct IOSMainWindow: View {
                 let width = proxy.size.width + proxy.safeAreaInsets.leading + proxy.safeAreaInsets.trailing
                 ZStack {
                     page(.home, width: width) { tabStack(.home) { HomeView() } }
-                    page(.search, width: width) { tabStack(.search) { SearchView(query: "").id(account.sessionRevision) } }
+                    page(.search, width: width) { tabStack(.search) { SearchView(query: "", focusRequested: $exploreFocus, scrollToTopToken: exploreScrollToTopToken).id(accountSession.sessionRevision) } }
                     page(.library, width: width) { tabStack(.library) { LibraryView(showLogin: $showLogin) } }
                 }
             }
@@ -1152,10 +1652,39 @@ public struct IOSMainWindow: View {
             .onChange(of: selectedTab) { pagerTab = $0 }
 
             if !isPhoneLandscape {
-                GlassTabBar(items: IOSTab.barItems, selection: tabSelection, onReselect: popToRoot)
-                    .frame(height: Theme.Layout.FloatingChrome.tabBarHeight)
-                    .padding(.horizontal, Theme.Layout.FloatingChrome.horizontalMargin)
-                    .padding(.bottom, Theme.Layout.FloatingChrome.bottomMargin)
+                if activeBottomBarStyle == .safariCompact {
+                    SafariCompactBottomBar(
+                        selectedTab: tabSelection,
+                        onReselect: popToRoot,
+                        transitionNamespace: nowPlayingTransition,
+                        onSwipeUpOpenSearch: {
+                            exploreFocus = false
+                            searchPath = []
+                            selectedTab = .search
+                            exploreScrollToTopToken &+= 1
+                        }
+                    )
+                    .padding(.bottom, 8)
+                } else if activeBottomBarStyle == .appleMusicIntegrated {
+                    AppleMusicIntegratedTabBar(
+                        selectedTab: tabSelection,
+                        onReselect: popToRoot,
+                        onOpenSearch: {
+                            exploreFocus = false
+                            searchPath = []
+                            exploreScrollToTopToken &+= 1
+                        },
+                        transitionNamespace: nowPlayingTransition
+                    )
+                    .padding(.bottom, 8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
+                } else {
+                    GlassTabBar(items: orderedTabs, selection: tabSelection, onReselect: popToRoot)
+                        .frame(height: Theme.Layout.FloatingChrome.tabBarHeight)
+                        .padding(.horizontal, Theme.Layout.FloatingChrome.horizontalMargin)
+                        .padding(.bottom, Theme.Layout.FloatingChrome.bottomMargin)
+                }
             }
         }
     }
@@ -1308,7 +1837,9 @@ public struct IOSMainWindow: View {
     private func popToRoot(_ tab: IOSTab) {
         switch tab {
         case .home: homePath = []
-        case .search: searchPath = []
+        case .search:
+            if searchPath.isEmpty && HostFeature.exploreFocus.enabled() { exploreFocus = true }
+            searchPath = []
         case .library: libraryPath = []
         }
     }
@@ -1335,6 +1866,8 @@ public struct IOSMainWindow: View {
             content()
                 .appDestinations()
         }
+        .toolbarColorScheme(resolvedColorScheme, for: .navigationBar)
+        .modifier(CustomBackgroundNavBarModifier())
         // The title bar goes too; `landscapeBackButton` stands in for its back button.
         .environment(\.phoneLandscapeChrome, isPhoneLandscape)
     }
@@ -1534,6 +2067,81 @@ private struct PlayerChromeGate<Gated: ViewModifier>: ViewModifier {
     }
 }
 
+private struct RootSettingsSheetModifier: ViewModifier {
+    let openDestination: (Destination) -> Void
+    @State private var isPresented = false
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: .showSettings)) { _ in
+                if UIDevice.current.userInterfaceIdiom != .pad {
+                    isPresented = true
+                }
+            }
+            .sheet(isPresented: $isPresented) {
+                SettingsSheetHost(
+                    onDismiss: { isPresented = false },
+                    onExternalDestination: { destination in
+                        isPresented = false
+                        openDestination(destination)
+                    }
+                )
+                .onReceive(NotificationCenter.default.publisher(for: .codaDismissSettingsForBackgroundAdjust)) { _ in
+                    isPresented = false
+                }
+            }
+    }
+}
+
+private struct QuickHubSheetModifier: ViewModifier {
+    let enabled: Bool
+    let player: PlayerService
+    @ObservedObject private var quickHub = StudioQuickHubController.shared
+    @ObservedObject private var settings = SettingsManager.shared
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: Binding(
+            get: { enabled && quickHub.isPresented },
+            set: { if !$0 { quickHub.isPresented = false } }
+        )) {
+            StudioQuickHubSheet()
+                .environmentObject(player)
+                .environmentObject(settings)
+                .environmentObject(AccountStore.shared)
+        }
+    }
+}
+
+/// Prompts once on iPhone when Apple CarPlay connects so the user can turn on
+/// full-screen Folia dynamic lyrics with a single tap (controlled by Settings).
+private struct CarPlayDynamicLyricsPromptModifier: ViewModifier {
+    let player: PlayerService
+    @ObservedObject private var settings = SettingsManager.shared
+    @State private var showPrompt = false
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: .codaCarPlayDidConnect)) { _ in
+                guard settings.carPlayDynamicLyricsPromptEnabled,
+                      !settings.foliaKineticLyricsEnabled else { return }
+                showPrompt = true
+            }
+            .alert("已连接 Apple CarPlay", isPresented: $showPrompt) {
+                Button("立即开启") {
+                    settings.foliaKineticLyricsEnabled = true
+                    player.showNowPlaying = true
+                    ToastCenter.shared.show("已开启全屏 Folia 动态歌词舞台")
+                }
+                Button("不再提醒", role: .destructive) {
+                    settings.carPlayDynamicLyricsPromptEnabled = false
+                }
+                Button("暂不", role: .cancel) {}
+            } message: {
+                Text("是否在手机端一键开启全屏 Folia 动态歌词舞台？车机屏幕将继续遵循苹果 CarPlay 规范展示标准播控与同步歌词。")
+            }
+    }
+}
+
 /// The player's cover, bound to `PlayerChromeState` here so presenting and
 /// dismissing it re-renders only this modifier, not the window.
 private struct PlayerChromeCover<Cover: View>: ViewModifier {
@@ -1581,8 +2189,9 @@ private struct PlayerChromeTopOverlay: ViewModifier {
                     }
                 }
                 .padding(.top, 8)
+                .animation(.spring(duration: 0.3), value: toasts.current)
+                .animation(.spring(duration: 0.35), value: chrome.hasCurrentTrack)
             }
-            .animation(.spring(duration: 0.35), value: chrome.hasCurrentTrack)
     }
 }
 
@@ -1605,7 +2214,7 @@ private struct ScreenAwake: ViewModifier {
     }
 }
 
-private enum NowPlayingTransitionID {
+enum NowPlayingTransitionID {
     static let surface = "now-playing-surface"
 }
 
@@ -1632,16 +2241,22 @@ private struct NowPlayingLoginPresenter: ViewModifier {
 @available(iOS 26.0, *)
 private struct NativeTabBarVisibility: UIViewRepresentable {
     let hidesBar: Bool
+    let styleToken: String
 
     func makeUIView(context: Context) -> Probe { Probe() }
 
     func updateUIView(_ probe: Probe, context: Context) {
+        let changed = probe.hidesBar != hidesBar || probe.styleToken != styleToken
         probe.hidesBar = hidesBar
-        probe.apply()
+        probe.styleToken = styleToken
+        if changed || probe.window != nil {
+            probe.apply()
+        }
     }
 
     final class Probe: UIView {
         var hidesBar = false
+        var styleToken = ""
         private let glassSync = TabAccessoryGlassSync()
 
         override func didMoveToWindow() {
@@ -1651,16 +2266,34 @@ private struct NativeTabBarVisibility: UIViewRepresentable {
 
         func apply() {
             guard window != nil else { return glassSync.stop() }
+            if hidesBar {
+                // Stop 0.4s main-thread tab bar polling whenever custom bottom bars hide the system tab bar.
+                glassSync.stop()
+                updatedTabBarController()
+                DispatchQueue.main.async { [weak self] in _ = self?.updatedTabBarController() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in _ = self?.updatedTabBarController() }
+                return
+            }
             // At launch this view arrives before the tab bar controller does, so the
             // sync keeps looking for it by itself; launched turned, the bar hides once found.
             glassSync.start { [weak self] in self?.updatedTabBarController() }
             updatedTabBarController()
+            DispatchQueue.main.async { [weak self] in _ = self?.updatedTabBarController() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in _ = self?.updatedTabBarController() }
         }
 
         @discardableResult
         private func updatedTabBarController() -> UITabBarController? {
             guard let tabs = window?.rootViewController.flatMap(Self.tabBarController) else { return nil }
-            if tabs.isTabBarHidden != hidesBar { tabs.setTabBarHidden(hidesBar, animated: false) }
+            if tabs.isTabBarHidden != hidesBar {
+                tabs.setTabBarHidden(hidesBar, animated: false)
+            }
+            if tabs.tabBar.isHidden != hidesBar {
+                tabs.tabBar.isHidden = hidesBar
+            }
+            tabs.tabBar.alpha = hidesBar ? 0 : 1
+            tabs.view.setNeedsLayout()
+            tabs.view.layoutIfNeeded()
             return tabs
         }
 

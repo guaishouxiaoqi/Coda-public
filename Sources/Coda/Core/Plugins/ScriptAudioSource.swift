@@ -16,8 +16,10 @@ struct ScriptAudioSource: AudioSource, @unchecked Sendable {
     private var provider: MusicProvider { MusicProvider(rawValue: sourceID)! }
 
     func isAvailable() async -> Bool {
-        guard runtime.sourceRegistrations[sourceID]?.has("playback.audio@1", "getAudioSource") == true else { return false }
-        guard runtime.sourceRegistrations[sourceID]?.hasAvailability == true,
+        guard let registration = runtime.sourceRegistrations[sourceID],
+              registration.has("playback.audio@1", "getAudioSource") else { return false }
+        if case .platform = mode, !registration.has("search@1", "searchSongs") { return false }
+        guard registration.hasAvailability,
               let value = try? await runtime.invoke(source: sourceID, capability: "", member: "getAvailability", timeout: 5) else {
             return true
         }
@@ -68,6 +70,7 @@ struct ScriptAudioSource: AudioSource, @unchecked Sendable {
 
     private func match(_ query: AudioSourceQuery) async throws -> ProviderSong? {
         let runtime = runtime, sourceID = sourceID, provider = provider
+        guard runtime.sourceRegistrations[sourceID]?.has("search@1", "searchSongs") == true else { return nil }
         return try await AudioSourceMatchCache.shared.song(id, query) {
             let page = try await runtime.invoke(source: sourceID, capability: "search@1", member: "searchSongs",
                                                 [.string(query.keyword), 10, 0])
@@ -107,7 +110,16 @@ struct ScriptAudioSource: AudioSource, @unchecked Sendable {
     static func options(_ value: JSONValue) -> [AudioQualityOption] {
         PluginModels.items(value).compactMap { item in
             guard let quality = (item["quality"]?.string ?? item.string).flatMap(AudioQuality.init(rawValue:)) else { return nil }
-            var option = AudioQualityOption(quality: quality, title: item["title"]?.string ?? AudioQualityOption.unifiedTitle(quality: quality))
+            let byteCount: Int64? = item["size"]?.int.map(Int64.init)
+                ?? item["size"]?.double.flatMap { $0.isFinite && $0 > 0 ? Int64($0) : nil }
+            let rawBitrate = item["bitrate"]?.double ?? item["bitrate"]?.int.map(Double.init)
+            let bitrate = rawBitrate.flatMap(AudioQualityCheck.bitrateBPS)
+            var option = AudioQualityOption(
+                quality: quality,
+                title: item["title"]?.string ?? AudioQualityOption.unifiedTitle(quality: quality),
+                byteCount: byteCount,
+                bitrate: bitrate
+            )
             option.restriction = item["restriction"]?.string
             option.actual = item["actual"]?.string.flatMap(AudioQuality.init(rawValue:))
             return option

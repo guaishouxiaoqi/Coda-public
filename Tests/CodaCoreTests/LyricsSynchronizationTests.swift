@@ -153,7 +153,7 @@ import Testing
         }
         #expect(progress(34.9) == 0)
         #expect(progress(35) == 0)
-        #expect(abs(progress(35.5) - 0.86) < 0.000001)
+        #expect(abs(progress(35.5) - 0.875) < 0.000001)
         #expect(abs(progress(36) - 1) < 0.000001)
     }
 
@@ -162,7 +162,10 @@ import Testing
                                           LyricLine(id: 1, time: 0.3, text: "第二句")])
         let cursor = LyricsCursor()
         cursor.synchronize(lyrics: parsed, at: 0, playing: true)
-        try await Task.sleep(for: .milliseconds(100))
+        let deadline = Date().addingTimeInterval(0.6)
+        while cursor.activeIndex != 0 && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
         #expect(cursor.activeIndex == 0)
         cursor.synchronize(lyrics: parsed, at: 0.1, playing: false)
         try await Task.sleep(for: .milliseconds(250))

@@ -116,21 +116,46 @@ enum PlaybackSourceResolver {
     /// expected tier, how long the custom sources still have to beat it,
     /// rather than the rest of the race's window.
     static let catchUp: TimeInterval = 2.5
+    /// Generous catch-up & window when the listener wants lossless / Hi-Res / Master
+    /// and prefers highest quality over fast low-bitrate official streams (#29).
+    static let highQualityCatchUp: TimeInterval = 6.5
+    static let highQualityWindow: TimeInterval = 9.0
+
+    nonisolated static func effectiveRaceTimings(
+        goal: QualityRace.Goal,
+        preferHighestQuality: Bool,
+        hasCustomSources: Bool
+    ) -> (window: TimeInterval, catchUp: TimeInterval) {
+        let wantsLosslessOrAbove = DownloadSourceSearch.rank(goal.wanted) >= DownloadSourceSearch.rank(.lossless)
+        if preferHighestQuality && hasCustomSources && wantsLosslessOrAbove && !goal.spatial {
+            return (window: highQualityWindow, catchUp: highQualityCatchUp)
+        }
+        return (window: goal.spatial ? QualityRace.spatialWindow : QualityRace.window, catchUp: catchUp)
+    }
 
     /// Asks the track's own platform.
     static func official(_ track: Track) async -> Official {
         let settings = SettingsManager.shared
+        let preferSpatial = settings.preferSpatialAudio
+        let quality = settings.preferredPlaybackQuality
+        let alwaysHighest = settings.alwaysHighestAudioQuality
+        let trackID = track.id
         do {
-            // The spatial mix is asked for alone first: a platform without it
-            // answers a lower tier, which the slider's own request decides.
-            if settings.preferSpatialAudio,
-               let spatial = try? await MusicLibrary.preferredSongURL(id: track.id, quality: .sky, alwaysHighest: false),
-               spatial.resolvedAudioQuality == .sky, spatial.freeTrialInfo == nil, spatial.url?.isEmpty == false {
-                return Official(data: spatial)
+            // Query the spatial mix and the expected tier concurrently so songs
+            // without spatial audio don't pay two sequential network round-trips.
+            if preferSpatial, quality != .sky {
+                async let spatialTask = try? MusicLibrary.preferredSongURL(
+                    id: trackID, quality: .sky, alwaysHighest: false)
+                async let preferredTask = MusicLibrary.preferredSongURL(
+                    id: trackID, quality: quality, alwaysHighest: alwaysHighest)
+                if let spatial = await spatialTask,
+                   spatial.resolvedAudioQuality == .sky, spatial.freeTrialInfo == nil, spatial.url?.isEmpty == false {
+                    return Official(data: spatial)
+                }
+                return Official(data: try await preferredTask)
             }
             return Official(data: try await MusicLibrary.preferredSongURL(
-                id: track.id, quality: settings.preferredPlaybackQuality,
-                alwaysHighest: settings.alwaysHighestAudioQuality))
+                id: trackID, quality: quality, alwaysHighest: alwaysHighest))
         } catch {
             return Official(error: error)
         }
@@ -149,6 +174,15 @@ enum PlaybackSourceResolver {
         let goal = QualityRace.Goal.current
         let wanted = goal.wanted
         let mode = SettingsManager.shared.playbackSourceMode
+        // Honor a remembered manual high-quality source choice for this track in `.auto` mode (#29).
+        if mode == .auto, known == nil, excluded.isEmpty,
+           SettingsManager.shared.preferHighestQualityOverSpeed,
+           let saved = TrackSourcePreferenceStore.shared.preference(for: track) {
+            if let remembered = await resolveRememberedPreference(saved, for: track, wanted: wanted) {
+                PlaybackDiagnostics.note("resolve hit remembered preference for \(track.id)")
+                return remembered
+            }
+        }
         let start = Date()
         PlaybackDiagnostics.note("resolve start \(PlaybackDiagnostics.name(track)) mode=\(mode.rawValue) wanted=\(wanted.rawValue)"
             + "\(goal.strict ? " strict" : "")\(goal.spatial ? " spatial" : "") "
@@ -168,6 +202,8 @@ enum PlaybackSourceResolver {
         // A platform's own encrypted file (e.g. QQ Music's mflac, Qishui's
         // encrypted MP4, Bodian's mflac): QMC and fast-start Qishui streams
         // decrypt on the fly; non-fast-start Qishui falls back to a local copy.
+        var nextExcluded = excluded
+        var officialFailed: Official? = known
         if resolution.external == nil, let officialURL = resolution.url, ContentDecryption.isEncrypted(officialURL) {
             do {
                 resolution.url = try await ContentDecryption.prepareForPlayback(officialURL)
@@ -177,31 +213,22 @@ enum PlaybackSourceResolver {
                 resolution.failure.official = reason
                 resolution.url = nil
                 resolution.data = nil
+                officialFailed = Official(error: error)
                 if !Task.isCancelled, mode != .custom {
-                    var nextExcluded = excluded
                     if let ownID = AudioSourceID(platform: track.provider) { nextExcluded.insert(ownID) }
-                    let retry = await resolveRace(track, official: Official(error: error),
+                    let retry = await resolveRace(track, official: officialFailed,
                                                   excluding: mode == .official ? nextExcluded.union([.custom]) : nextExcluded,
                                                   purpose: purpose, goal: goal)
                     resolution.failure.sources += retry.failure.sources
                     resolution.attemptedSources.formUnion(retry.attemptedSources)
-                    if let external = retry.external {
-                        if ContentDecryption.isEncrypted(external.url) {
-                            if let playable = try? await external.playable() {
-                                resolution.external = playable
-                                resolution.url = playable.url
-                            }
-                        } else {
-                            resolution.external = external
-                            resolution.url = external.url
-                        }
-                    }
+                    resolution.external = retry.external
+                    resolution.url = retry.url
+                    resolution.data = retry.data
                 }
             }
         }
-        // A custom source's encrypted file plays from a decrypted copy; one
-        // that cannot be decrypted is set aside and the custom sources are
-        // asked again without it.
+        // An external source's encrypted file plays from a decrypted copy; one
+        // that cannot be decrypted is set aside and remaining sources are tried instead.
         if let external = resolution.external, ContentDecryption.isEncrypted(external.url) {
             do {
                 let playable = try await external.playable()
@@ -217,13 +244,52 @@ enum PlaybackSourceResolver {
                 resolution.external = nil
                 resolution.url = nil
                 resolution.data = nil
-                if external.id == .custom, !Task.isCancelled {
-                    let retry = await AudioSourceResolver.resolve(track, quality: wanted, excluding: excluded)
-                    resolution.failure.sources += retry.failures
-                    resolution.attemptedSources.formUnion(retry.attemptedSources)
-                    if let source = retry.source {
-                        resolution.external = source
-                        resolution.url = source.url
+                if !Task.isCancelled {
+                    if external.id == .custom {
+                        let retry = await AudioSourceResolver.resolve(track, quality: wanted, excluding: nextExcluded)
+                        resolution.failure.sources += retry.failures
+                        resolution.attemptedSources.formUnion(retry.attemptedSources)
+                        if let source = retry.source {
+                            resolution.external = source
+                            resolution.url = source.url
+                        }
+                    }
+                    if resolution.url == nil, mode != .custom {
+                        nextExcluded.insert(external.id)
+                        let retry = await resolveRace(track, official: officialFailed,
+                                                      excluding: mode == .official ? nextExcluded.union([.custom]) : nextExcluded,
+                                                      purpose: purpose, goal: goal)
+                        resolution.failure.sources += retry.failure.sources
+                        resolution.attemptedSources.formUnion(retry.attemptedSources)
+                        if let fallbackExternal = retry.external {
+                            if ContentDecryption.isEncrypted(fallbackExternal.url) {
+                                do {
+                                    let playable = try await fallbackExternal.playable()
+                                    resolution.external = playable
+                                    resolution.url = playable.url
+                                } catch {
+                                    let fallbackReason = PlaybackFailure.describe(error)
+                                    PlaybackDiagnostics.note("  fallback decrypt failed: \(fallbackReason)")
+                                    if let pin = fallbackExternal.pin {
+                                        await CustomSourceResults.shared.markUnplayable(AudioSourceQuery(track: track), pin)
+                                    }
+                                    resolution.failure.sources.append(.init(source: fallbackExternal.id, reason: fallbackReason))
+                                }
+                            } else {
+                                resolution.external = fallbackExternal
+                                resolution.url = fallbackExternal.url
+                            }
+                        } else if let fallbackURL = retry.url {
+                            if ContentDecryption.isEncrypted(fallbackURL) {
+                                if let playableURL = try? await ContentDecryption.prepareForPlayback(fallbackURL) {
+                                    resolution.url = playableURL
+                                    resolution.data = retry.data
+                                }
+                            } else {
+                                resolution.url = fallbackURL
+                                resolution.data = retry.data
+                            }
+                        }
                     }
                 }
             }
@@ -242,18 +308,33 @@ enum PlaybackSourceResolver {
         return resolution
     }
 
-    /// Only the custom sources; the platforms are never asked.
+    /// Only the custom sources by default; if none match and user allows
+    /// fallback (Issue #37), falls back to the track's own platform so
+    /// Bilibili / YouTube / self-hosted songs remain playable.
     private static func resolveCustom(_ track: Track, excluding excluded: Set<AudioSourceID>,
                                       wanted: AudioQuality) async -> Resolution {
         var failure = PlaybackFailure()
-        guard await CustomAudioSource().isAvailable() else {
+        if await CustomAudioSource().isAvailable() {
+            let replacement = await AudioSourceResolver.resolve(track, quality: wanted, excluding: excluded)
+            failure.sources = replacement.failures
+            if let source = replacement.source {
+                return Resolution(url: source.url, external: source,
+                                  attemptedSources: replacement.attemptedSources, failure: failure)
+            }
+        } else {
             failure.sources = [.init(source: .custom, reason: CustomSourceDownload.Failure.noSource.localizedDescription)]
-            return Resolution(failure: failure)
         }
-        let replacement = await AudioSourceResolver.resolve(track, quality: wanted, excluding: excluded)
-        failure.sources = replacement.failures
-        return Resolution(url: replacement.source?.url, external: replacement.source,
-                          attemptedSources: replacement.attemptedSources, failure: failure)
+
+        if PlaybackEnhancements.allowsCustomFallbackOfficial() {
+            let ownAnswer = await Self.official(track)
+            if let ownURL = ownAnswer.data?.url.flatMap({ track.playbackURL($0) }),
+               ownAnswer.data?.freeTrialInfo == nil {
+                PlaybackDiagnostics.note("  custom miss -> fell back to official \(track.provider.rawValue)")
+                return Resolution(url: ownURL, data: ownAnswer.data,
+                                  attemptedSources: [], failure: failure, official: ownAnswer)
+            }
+        }
+        return Resolution(failure: failure)
     }
 
     private enum Candidate: @unchecked Sendable {
@@ -292,9 +373,28 @@ enum PlaybackSourceResolver {
         let enabled = await AudioSourceResolver.enabledPlatforms()
         let asksOwn = known != nil || (AudioSourceID(platform: track.provider).map(excluded.contains) != true
             && enabled.contains(track.provider))
+        // Optional fast-path: try the track's own platform first when user enabled "优先原平台音源".
+        var preAnswered = known
+        if SettingsManager.shared.preferOriginPlatformSource, asksOwn {
+            let ownAnswer: Official
+            if let existing = preAnswered { ownAnswer = existing } else { ownAnswer = await Self.official(track) }
+            preAnswered = ownAnswer
+            let ownURL = ownAnswer.data?.url.flatMap { track.playbackURL($0) }
+            if let ownURL, ownAnswer.data?.freeTrialInfo == nil {
+                let served = (ownAnswer.data?.resolvedAudioQuality?.rawValue ?? ownAnswer.data?.level)
+                    .flatMap(AudioQuality.init(rawValue:))
+                if goal.meetsTier(served) {
+                    PlaybackDiagnostics.note("  preferOrigin hit \(track.provider.rawValue) \(served?.rawValue ?? "?")")
+                    return Resolution(url: ownURL, data: ownAnswer.data, attemptedSources: [],
+                                      failure: PlaybackFailure(platform: platformName(track), official: nil),
+                                      official: ownAnswer)
+                }
+            }
+        }
+        let resolvedPreAnswered = preAnswered
         let officialEntries: [@Sendable () async -> QualityRace.Answer<Candidate>] = asksOwn ? [{
             let official: Official
-            if let known { official = known } else { official = await Self.official(box.track) }
+            if let resolvedPreAnswered { official = resolvedPreAnswered } else { official = await Self.official(box.track) }
             return await MainActor.run {
                 let url = official.data?.url.flatMap { box.track.playbackURL($0) }
                 guard url != nil, official.data?.freeTrialInfo == nil else {
@@ -314,11 +414,22 @@ enum PlaybackSourceResolver {
                 }
             }
         }
-        let deadline = QualityRace.Deadline(after: goal.spatial ? QualityRace.spatialWindow : QualityRace.window)
-        // The custom sources race their scripts and platforms a tier at a
-        // time (`CustomAudioSource`) and answer as one entry here.
         let custom = CustomAudioSource()
         let usesCustom = excluded.contains(.custom) ? false : await custom.isAvailable()
+        let allowOfficialFallback = PlaybackEnhancements.allowsCustomFallbackOfficial()
+        let restrictToCustomOnly = usesCustom && !allowOfficialFallback && !SettingsManager.shared.preferOriginPlatformSource
+        let activeOfficialEntries = restrictToCustomOnly ? [] : officialEntries
+        let activeOtherEntries = restrictToCustomOnly ? [] : otherEntries
+        let activeAsksOwn = restrictToCustomOnly ? false : asksOwn
+        let activeOthers = restrictToCustomOnly ? [] : others
+        let timings = Self.effectiveRaceTimings(
+            goal: goal,
+            preferHighestQuality: SettingsManager.shared.preferHighestQualityOverSpeed,
+            hasCustomSources: usesCustom
+        )
+        let deadline = QualityRace.Deadline(after: timings.window)
+        // The custom sources race their scripts and platforms a tier at a
+        // time (`CustomAudioSource`) and answer as one entry here.
         let customEntries: [@Sendable () async -> QualityRace.Answer<Candidate>] = usesCustom ? [{
             do {
                 let stream = try await AudioSourceResolver.withTimeout(AudioSourceResolver.importedTimeout) {
@@ -330,14 +441,56 @@ enum PlaybackSourceResolver {
                 return .failed(PlaybackFailure.describe(error), nil)
             }
         }] : []
-        let platformCount = officialEntries.count + others.count
+        let platformCount = activeOfficialEntries.count + activeOthers.count
         guard platformCount + customEntries.count > 0 else {
             return Resolution(failure: noSourceFailure)
         }
         let raceStart = Date()
-        let ids: [AudioSourceID?] = (asksOwn ? [nil] : []) + others.map(\.id) + (usesCustom ? [.custom] : [])
+        struct RaceSlot {
+            let id: AudioSourceID?
+            let isOfficial: Bool
+            let rank: Int
+            let originalIndex: Int
+            let entry: @Sendable () async -> QualityRace.Answer<Candidate>
+        }
+        let customOrderEnabled = SettingsManager.shared.customAudioSourceOrderEnabled
+        let customOrder = customOrderEnabled ? SettingsManager.shared.audioSourceOrder : []
+        let enabledCustomIDs = customOrderEnabled ? CustomSourceStore.shared.enabledSources.map(\.id) : []
+        let customGroupRank: Int = {
+            guard customOrderEnabled, !customOrder.isEmpty else { return Int.max }
+            return enabledCustomIDs
+                .map { AudioSourcePreferenceKey.rank(for: AudioSourcePreferenceKey.custom($0), order: customOrder) }
+                .min() ?? Int.max
+        }()
+        var slots: [RaceSlot] = []
+        if activeAsksOwn, let officialEntry = activeOfficialEntries.first {
+            let rank = customOrderEnabled && !customOrder.isEmpty
+                ? AudioSourcePreferenceKey.rank(for: AudioSourcePreferenceKey.platform(track.provider), order: customOrder)
+                : 0
+            slots.append(RaceSlot(id: nil, isOfficial: true, rank: rank, originalIndex: slots.count, entry: officialEntry))
+        }
+        for (source, entry) in zip(activeOthers, activeOtherEntries) {
+            let rank: Int
+            if customOrderEnabled, !customOrder.isEmpty, let platform = source.id.platform {
+                rank = AudioSourcePreferenceKey.rank(for: AudioSourcePreferenceKey.platform(platform), order: customOrder)
+            } else {
+                rank = slots.count
+            }
+            slots.append(RaceSlot(id: source.id, isOfficial: false, rank: rank, originalIndex: slots.count, entry: entry))
+        }
+        if usesCustom, let customEntry = customEntries.first {
+            slots.append(RaceSlot(id: .custom, isOfficial: false, rank: customGroupRank, originalIndex: slots.count, entry: customEntry))
+        }
+        if customOrderEnabled && !customOrder.isEmpty {
+            slots.sort { lhs, rhs in
+                if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+                return lhs.originalIndex < rhs.originalIndex
+            }
+        }
+        let ids: [AudioSourceID?] = slots.map(\.id)
         let names = ids.map { $0?.rawValue ?? "official" }
-        let entries = officialEntries + otherEntries + customEntries
+        let entries = slots.map(\.entry)
+        let officialIndex = slots.firstIndex(where: \.isOfficial)
         let timed: [@Sendable () async -> QualityRace.Answer<Candidate>] = zip(names, entries).map { name, entry in
             {
                 let answer = await entry()
@@ -350,14 +503,22 @@ enum PlaybackSourceResolver {
             }
         }
         let (winner, answers) = await QualityRace.run(
-            timed, goal: goal, deadline: deadline,
-            catchUp: platformCount > 0 ? (platformCount, catchUp) : nil, isSlow: { $0.isSlow })
+            timed,
+            goal: goal,
+            deadline: deadline,
+            initial: customOrderEnabled ? 1 : .max,
+            hedge: customOrderEnabled ? 1.2 : nil,
+            catchUp: (!customOrderEnabled && platformCount > 0) ? (platformCount, timings.catchUp) : nil,
+            isSlow: { $0.isSlow }
+        )
         PlaybackDiagnostics.note("  race winner=\(winner.map { names[$0] } ?? "none") unanswered=\(answers.indices.filter { answers[$0] == nil }.map { names[$0] })")
 
         // The race may end before the platform answers; then it was not asked.
         var answered = known
-        if asksOwn, case .found(.official(let value), _)? = answers[0] { answered = value }
-        if asksOwn, case .failed(_, .official(let value)?)? = answers[0] { answered = value }
+        if let officialIndex {
+            if case .found(.official(let value), _)? = answers[officialIndex] { answered = value }
+            if case .failed(_, .official(let value)?)? = answers[officialIndex] { answered = value }
+        }
         let official = answered ?? Official()
         let url = official.data?.url.flatMap { track.playbackURL($0) }
         var failure = PlaybackFailure(platform: platformName(track),
@@ -384,6 +545,79 @@ enum PlaybackSourceResolver {
         // None has a full stream: the platform's preview, if it gave one.
         return Resolution(url: url, data: url == nil ? nil : official.data,
                           attemptedSources: attempted, failure: failure, official: answered)
+    }
+
+    static func isRememberedPreferenceAllowed(
+        _ pref: TrackSourcePreferenceStore.Preference,
+        for track: Track,
+        settings: SettingsManager? = nil,
+        enabledCustomIDs: Set<String>? = nil
+    ) -> Bool {
+        let settings = settings ?? .shared
+        switch pref.kind {
+        case .customPin:
+            guard let pin = pref.pin else { return false }
+            let enabled = enabledCustomIDs ?? Set(CustomSourceStore.shared.sources.filter(\.isEnabled).map(\.id))
+            return enabled.contains(pin.sourceID)
+        case .platform:
+            guard let sourceID = pref.platformSourceID else { return false }
+            let platform = sourceID.platform ?? (sourceID != .custom ? MusicProvider(rawValue: sourceID.rawValue) : nil)
+            if let platform {
+                return settings.isAudioSourcePlatformEnabled(platform)
+            }
+            return true
+        case .official:
+            return settings.isAudioSourcePlatformEnabled(track.provider)
+        }
+    }
+
+    private static func resolveRememberedPreference(
+        _ pref: TrackSourcePreferenceStore.Preference,
+        for track: Track,
+        wanted: AudioQuality
+    ) async -> Resolution? {
+        guard isRememberedPreferenceAllowed(pref, for: track) else { return nil }
+        switch pref.kind {
+        case .customPin:
+            guard let pin = pref.pin,
+                  CustomSourceStore.shared.sources.contains(where: { $0.id == pin.sourceID && $0.isEnabled }) else {
+                return nil
+            }
+            if let resolved = try? await AudioSourceResolver.withTimeout(6.0, {
+                try await CustomAudioSource.resolve(track: track, pin: pin)
+            }) {
+                return Resolution(
+                    url: resolved.url,
+                    external: resolved,
+                    attemptedSources: [.custom],
+                    failure: PlaybackFailure(platform: platformName(track))
+                )
+            }
+            return nil
+        case .platform:
+            guard let sourceID = pref.platformSourceID else { return nil }
+            let resolution = await AudioSourceResolver.resolve(track, source: sourceID, quality: pref.quality ?? wanted)
+            guard let external = resolution.source else { return nil }
+            return Resolution(
+                url: external.url,
+                external: external,
+                attemptedSources: [sourceID],
+                failure: PlaybackFailure(platform: platformName(track))
+            )
+        case .official:
+            let ownAnswer = await Self.official(track)
+            if let ownURL = ownAnswer.data?.url.flatMap({ track.playbackURL($0) }),
+               ownAnswer.data?.freeTrialInfo == nil {
+                return Resolution(
+                    url: ownURL,
+                    data: ownAnswer.data,
+                    attemptedSources: [],
+                    failure: PlaybackFailure(platform: platformName(track)),
+                    official: ownAnswer
+                )
+            }
+            return nil
+        }
     }
 
     private final class TrackBox: @unchecked Sendable {

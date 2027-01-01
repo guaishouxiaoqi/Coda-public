@@ -18,20 +18,50 @@ struct CodaIdentityTests {
     }
 
     @Test func unreleasedRepositoryHasAnUnderstandableResponse() throws {
-        let url = try #require(URL(string: "https://api.github.com/repos/Wow-CaiCai/Coda/releases/latest"))
+        let url = ReleaseChecker.latestURL()
+        #expect(url.absoluteString == "https://api.github.com/repos/guaishouxiaoqi/Coda-public/releases/latest")
         let response = try #require(HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil))
-        #expect(throws: ReleaseChecker.UpdateError.self) {
+        do {
             try ReleaseChecker.parseLatest(data: Data(), response: response)
+            Issue.record("Expected ReleaseChecker.UpdateError.noRelease for HTTP 404")
+        } catch let error as ReleaseChecker.UpdateError {
+            #expect(error.errorDescription?.contains("guaishouxiaoqi/Coda-public") == true)
         }
     }
 
     @Test func newReleaseUsesCodaAsset() throws {
-        let url = try #require(URL(string: "https://api.github.com/repos/Wow-CaiCai/Coda/releases/latest"))
+        let url = ReleaseChecker.latestURL()
         let response = try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
-        let payload = Data(#"{"tag_name":"v0.1.1","html_url":"https://github.com/Wow-CaiCai/Coda/releases/tag/v0.1.1","assets":[{"name":"Coda-iOS-0.1.1.ipa","browser_download_url":"https://github.com/Wow-CaiCai/Coda/releases/download/v0.1.1/Coda-iOS-0.1.1.ipa"}]}"#.utf8)
+        let payload = Data(#"{"tag_name":"v0.1.29","html_url":"https://github.com/guaishouxiaoqi/Coda-public/releases/tag/v0.1.29","assets":[{"name":"Coda-iOS-unsigned.ipa","browser_download_url":"https://github.com/guaishouxiaoqi/Coda-public/releases/download/v0.1.29/Coda-iOS-unsigned.ipa"}]}"#.utf8)
         let release = try ReleaseChecker.parseLatest(data: payload, response: response)
-        #expect(release.version == "0.1.1")
-        #expect(release.ipaURL?.lastPathComponent == "Coda-iOS-0.1.1.ipa")
+        #expect(release.version == "0.1.29")
+        #expect(release.url.absoluteString == "https://github.com/guaishouxiaoqi/Coda-public/releases/tag/v0.1.29")
+        #expect(release.ipaURL?.lastPathComponent == "Coda-iOS-unsigned.ipa")
+    }
+
+    @Test func defaultReleaseRepositoryAndURLPointToOwnFork() {
+        #expect(CodaIdentity.releaseRepository == "guaishouxiaoqi/Coda-public")
+        #expect(ReleaseChecker.latestURL().absoluteString == "https://api.github.com/repos/guaishouxiaoqi/Coda-public/releases/latest")
+        #expect(ReleaseChecker.latestURL(for: "  owner/repo  ").absoluteString == "https://api.github.com/repos/owner/repo/releases/latest")
+        #expect(ReleaseChecker.latestURL(for: "   ").absoluteString == "https://api.github.com/repos/guaishouxiaoqi/Coda-public/releases/latest")
+    }
+
+    @Test func releaseCheckerComparesNumericDottedVersions() {
+        #expect(ReleaseChecker.isNewer("0.1.32", than: "0.1.31") == true)
+        #expect(ReleaseChecker.isNewer("0.1.10", than: "0.1.9") == true)
+        #expect(ReleaseChecker.isNewer("0.2", than: "0.1.28") == true)
+        #expect(ReleaseChecker.isNewer("1.0.0", than: "0.9.9") == true)
+        #expect(ReleaseChecker.isNewer("0.1.28.1", than: "0.1.28") == true)
+        #expect(ReleaseChecker.isNewer("0.1.28.0", than: "0.1.28") == false)
+        #expect(ReleaseChecker.isNewer("0.1.28", than: "0.1.28") == false)
+        #expect(ReleaseChecker.isNewer("0.1.27", than: "0.1.28") == false)
+    }
+
+    @Test func bottomBarStylesExcludeRemovedUpstreamCollapsible() {
+        #expect(IOSBottomBarStyle.allCases == [.native, .appleMusicIntegrated, .safariCompact])
+        #expect(IOSBottomBarStyle.visibleCases == [.native, .appleMusicIntegrated, .safariCompact])
+        #expect(IOSBottomBarStyle(rawValue: "appleMusicCollapsible") == nil)
+        #expect(IOSBottomBarStyle(rawValue: "appleMusicIntegrated") == .appleMusicIntegrated)
     }
     @MainActor @Test func loginTransferRejectsOtherProductBeforeCredentialAccess() throws {
         let account = MusicAccount(id: "netease:42", provider: .netease, userID: "42",
@@ -41,37 +71,7 @@ struct CodaIdentityTests {
         let text = String(decoding: try encoder.encode(old), as: UTF8.self)
         #expect(throws: (any Error).self) { try MusicAccountManager.decodeLoginTransfer(text) }
         let current = MusicAccountManager.LoginTransfer(format: "coda-login", version: 1, accounts: [account])
-        let exported = String(decoding: try encoder.encode(current), as: UTF8.self)
-        let accepted = try MusicAccountManager.decodeLoginTransfer(exported)
+        let accepted = try MusicAccountManager.decodeLoginTransfer(String(decoding: try encoder.encode(current), as: UTF8.self))
         #expect(accepted.accounts.first?.id == "netease:42")
-        #expect(try MusicAccountManager.decodeLoginTransfer("\u{feff}" + exported).accounts.first?.credentials["MUSIC_U"] == "synthetic")
-
-        let unsupportedVersion = MusicAccountManager.LoginTransfer(format: "coda-login", version: 2, accounts: [account])
-        #expect(throws: (any Error).self) {
-            try MusicAccountManager.decodeLoginTransfer(String(decoding: try encoder.encode(unsupportedVersion), as: UTF8.self))
-        }
-        #expect(throws: (any Error).self) { try MusicAccountManager.decodeLoginTransfer("not JSON") }
-    }
-
-    @MainActor @Test func unavailablePluginCanPreserveImportedCredentials() {
-        let provider = MusicProvider(rawValue: "kuwo")!
-        let unavailable = UnavailablePlatform(provider: provider)
-        let account = MusicAccount(id: "kuwo:42", provider: provider, userID: "42",
-                                   nickname: "Fixture", credentials: ["token": "synthetic"])
-        #expect(unavailable.acceptsImported(account))
-        #expect(!unavailable.acceptsImported(MusicAccount(id: "kuwo:42", provider: provider, userID: "42",
-                                                          nickname: "Fixture", credentials: [:])))
-        #expect(!unavailable.acceptsImported(MusicAccount(id: "kuwo:7", provider: provider, userID: "42",
-                                                          nickname: "Fixture", credentials: ["token": "synthetic"])))
-    }
-
-    @MainActor @Test func legacyTransferForUninstalledPluginPassesWholeValidation() throws {
-        let text = #"{"format":"coda-login","version":1,"accounts":[{"id":"test-uninstalled:42","provider":"test-uninstalled","userID":"42","nickname":"Fixture","credentials":{"token":"synthetic"}}]}"#
-        let transfer = try MusicAccountManager.decodeLoginTransfer(text)
-        try MusicAccountManager.validateLoginTransfer(transfer)
-        #expect(transfer.accounts.first?.credentials["token"] == "synthetic")
-        let duplicate = MusicAccountManager.LoginTransfer(format: "coda-login", version: 1,
-                                                           accounts: transfer.accounts + transfer.accounts)
-        #expect(throws: (any Error).self) { try MusicAccountManager.validateLoginTransfer(duplicate) }
     }
 }

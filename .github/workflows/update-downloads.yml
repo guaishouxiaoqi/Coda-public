@@ -1,0 +1,150 @@
+name: Update Downloads Section
+
+on:
+  schedule:
+    - cron: '30 0 * * *'
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  update-downloads:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Refresh Apple download links and stats
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys, urllib.request
+
+          TOKEN = os.environ["GH_TOKEN"]
+          HEADERS = {
+              "Accept": "application/vnd.github+json",
+              "Authorization": f"Bearer {TOKEN}",
+              "User-Agent": "coda-apple-downloads-updater",
+          }
+
+          def api_get(url):
+              req = urllib.request.Request(url, headers=HEADERS)
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  return json.loads(resp.read().decode("utf-8"))
+
+          def get_all_releases(repo):
+              out, page = [], 1
+              while True:
+                  batch = api_get(f"https://api.github.com/repos/{repo}/releases?per_page=100&page={page}")
+                  if not batch:
+                      break
+                  out.extend(batch)
+                  if len(batch) < 100:
+                      break
+                  page += 1
+              return out
+
+          apple_latest = api_get("https://api.github.com/repos/91vrvd/Coda/releases/latest")
+          apple_tag = apple_latest.get("tag_name", "")
+
+          def pick_asset(assets, pred):
+              for a in assets:
+                  name = a.get("name", "")
+                  lower = name.lower()
+                  if lower.endswith(".json") or lower.endswith(".mp4") or lower.endswith(".tar.gz") or "source" in lower:
+                      continue
+                  if pred(lower):
+                      return a.get("browser_download_url", "")
+              return ""
+
+          apple_assets = apple_latest.get("assets", [])
+          ipa_url = pick_asset(apple_assets, lambda n: n.endswith(".ipa"))
+          mac_url = pick_asset(apple_assets, lambda n: n.endswith(".zip") and ("mac" in n or "universal" in n or "arm64" in n))
+
+          missing = [k for k, v in {"ios_ipa": ipa_url, "macos_zip": mac_url}.items() if not v]
+          if missing:
+              print(f"::error::Missing Apple release assets: {', '.join(missing)}. Keeping existing download block.")
+              sys.exit(1)
+
+          counts = {"ios": 0, "macos": 0}
+          for rel in get_all_releases("91vrvd/Coda"):
+              for a in rel.get("assets", []):
+                  lower = a.get("name", "").lower()
+                  dl = int(a.get("download_count", 0))
+                  if lower.endswith(".json") or lower.endswith(".mp4") or lower.endswith(".tar.gz") or "source" in lower:
+                      continue
+                  if lower.endswith(".ipa"):
+                      counts["ios"] += dl
+                  elif lower.endswith(".zip") and ("mac" in lower or "universal" in lower or "arm64" in lower):
+                      counts["macos"] += dl
+
+          total = sum(counts.values())
+          altstore_url = "https://raw.githubusercontent.com/91vrvd/Coda/main/altstore.json"
+
+          def build_zh():
+              return (
+                  f"<!-- DOWNLOADS:START -->\n"
+                  f"**最新版本：{apple_tag} · Apple 端**\n\n"
+                  f"<table width=\"100%\">\n<tr>\n"
+                  f"<td width=\"50%\" valign=\"top\">\n"
+                  f"<b>iPhone / iPad</b><br>\n"
+                  f"iOS / iPadOS 16+ · 含桌面小组件<br>\n"
+                  f"<a href=\"{ipa_url}\"><b>下载 IPA</b></a> · <a href=\"{altstore_url}\">AltStore 源</a>\n"
+                  f"</td>\n"
+                  f"<td width=\"50%\" valign=\"top\">\n"
+                  f"<b>macOS</b><br>\n"
+                  f"macOS 15+ · Apple 芯片与 Intel 通用<br>\n"
+                  f"<a href=\"{mac_url}\"><b>下载 Universal ZIP</b></a>\n"
+                  f"</td>\n</tr>\n</table>\n\n"
+                  f"<sub>累计下载 {total:,} · iOS {counts['ios']:,} · macOS {counts['macos']:,} · 每日更新</sub>\n"
+                  f"<!-- DOWNLOADS:END -->"
+              )
+
+          def build_en():
+              return (
+                  f"<!-- DOWNLOADS:START -->\n"
+                  f"**Latest Release: {apple_tag} · Apple Platforms**\n\n"
+                  f"<table width=\"100%\">\n<tr>\n"
+                  f"<td width=\"50%\" valign=\"top\">\n"
+                  f"<b>iPhone / iPad</b><br>\n"
+                  f"iOS / iPadOS 16+ · Home Screen widgets included<br>\n"
+                  f"<a href=\"{ipa_url}\"><b>Download IPA</b></a> · <a href=\"{altstore_url}\">AltStore Source</a>\n"
+                  f"</td>\n"
+                  f"<td width=\"50%\" valign=\"top\">\n"
+                  f"<b>macOS</b><br>\n"
+                  f"macOS 15+ · Apple Silicon & Intel Universal<br>\n"
+                  f"<a href=\"{mac_url}\"><b>Download Universal ZIP</b></a>\n"
+                  f"</td>\n</tr>\n</table>\n\n"
+                  f"<sub>Total downloads {total:,} · iOS {counts['ios']:,} · macOS {counts['macos']:,} · Updated daily</sub>\n"
+                  f"<!-- DOWNLOADS:END -->"
+              )
+
+          pattern = re.compile(r"<!-- DOWNLOADS:START -->.*?<!-- DOWNLOADS:END -->", re.S)
+          for path, block in (("README.md", build_zh()), ("README_EN.md", build_en())):
+              with open(path, "r", encoding="utf-8") as f:
+                  src = f.read()
+              assert pattern.search(src), f"Markers missing in {path}"
+              updated = pattern.sub(lambda _: block, src, count=1)
+              if updated != src:
+                  with open(path, "w", encoding="utf-8") as f:
+                      f.write(updated)
+                  print(f"Updated {path}")
+              else:
+                  print(f"No change in {path}")
+          PY
+
+      - name: Commit and push if changed
+        run: |
+          if git diff --quiet README.md README_EN.md; then
+            echo "Downloads section already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md README_EN.md
+          git commit -m "docs: auto-update Apple downloads & stats"
+          git push

@@ -9,7 +9,7 @@ import Foundation
 
 @MainActor
 final class SyncService: ObservableObject {
-    static let shared = SyncService(defaults: .standard, accounts: .accounts { .shared }, plugins: .plugins { .shared })
+    static let shared = SyncService(defaults: .standard, accounts: .accounts { .shared }, plugins: .plugins { .shared }, social: .socialFollows { .shared })
 
     @Published private(set) var enabled: Bool
     @Published private(set) var sessions: [SyncRecord<PlaybackCheckpoint>] = []
@@ -27,7 +27,7 @@ final class SyncService: ObservableObject {
     @Published private(set) var directoryName: String?
     @Published private(set) var resumingDeviceID: UUID?
 
-    private let repository = SyncRepository()
+    private let repository: SyncRepository
     private let defaults: UserDefaults
     // Exists only after the persistent device identity has been loaded.
     private var revisionClock: SyncRevisionClock?
@@ -38,6 +38,7 @@ final class SyncService: ObservableObject {
     private let preferencesSync: PreferencesSync
     private let accountSync: CollectionSync<SyncedAccount>
     private let pluginSync: CollectionSync<SyncedPlugin>
+    private let socialSync: CollectionSync<SyncedSocialFollow>
     private var lastPublishedPlayback: PlaybackSession?
     private var hasPublishedPlayback = false
     private var subscriptions: Set<AnyCancellable> = []
@@ -70,9 +71,11 @@ final class SyncService: ObservableObject {
     }
 
     init(
+        repository: SyncRepository = SyncRepository(),
         defaults: UserDefaults,
         accounts: SyncSource<SyncedAccount> = .empty,
         plugins: SyncSource<SyncedPlugin> = .empty,
+        social: SyncSource<SyncedSocialFollow> = .empty,
         deviceIdentity: @escaping @Sendable () async throws -> UUID = {
             try await SyncDeviceIdentity.load()
         },
@@ -82,9 +85,11 @@ final class SyncService: ObservableObject {
         periodicRefreshSleep: @escaping @Sendable () async throws -> Void = {
             try await Task.sleep(for: .seconds(20))
         }) {
+        self.repository = repository
         self.defaults = defaults
         accountSync = CollectionSync(domain: .accounts, source: accounts, defaults: defaults)
         pluginSync = CollectionSync(domain: .plugins, source: plugins, defaults: defaults)
+        socialSync = CollectionSync(domain: .social, source: social, defaults: defaults)
         includesAccounts = defaults.object(forKey: Keys.includesAccounts) as? Bool ?? true
         includesPlugins = defaults.object(forKey: Keys.includesPlugins) as? Bool ?? true
         lastSyncedAt = defaults.object(forKey: Keys.lastSynced) as? Date
@@ -161,6 +166,9 @@ final class SyncService: ObservableObject {
         ]).dropFirst(3).sink { [weak self] in
             self?.scheduleSync(SyncRequest(publicationDomains: [.plugins]))
         }.store(in: &subscriptions)
+        SocialFollowStore.shared.$follows.dropFirst().sink { [weak self] _ in
+            self?.scheduleSync(SyncRequest(publicationDomains: [.social]))
+        }.store(in: &subscriptions)
         guard enabled else { return }
         if await disconnectChangedIdentity() { return }
         do { _ = try await enable() } catch is CancellationError { return } catch {
@@ -205,10 +213,14 @@ final class SyncService: ObservableObject {
             let identity = try await deviceIdentity()
             guard connectionID == activeConnectionID else { return }
             revisionClock = SyncRevisionClock(defaults: defaults, deviceID: identity, deviceName: deviceName)
-            let bookmark = try await repository.connect(to: directory, connectionID: activeConnectionID)
+            let bookmark = try await withTimeout(seconds: 15) {
+                try await self.repository.connect(to: directory, connectionID: activeConnectionID)
+            }
             guard connectionID == activeConnectionID else { return }
             defaults.set(bookmark, forKey: Keys.bookmark)
-            try await activateConnection(activeConnectionID)
+            try await withTimeout(seconds: 15) {
+                try await self.activateConnection(activeConnectionID)
+            }
         } catch {
             guard connectionID == activeConnectionID else { return }
             connected = false
@@ -311,6 +323,10 @@ final class SyncService: ObservableObject {
 
     /// The user signed out or uninstalled something here; the other devices
     /// follow. Kept until published, also while the folder is unavailable.
+    func recordSocialRemoval(_ id: String) {
+        recordRemoval(id, from: .social)
+    }
+
     func recordRemoval(_ id: String, from domain: SyncRepository.Domain) {
         guard enabled else { return }
         switch domain {
@@ -320,6 +336,8 @@ final class SyncService: ObservableObject {
         case .plugins:
             guard includesPlugins else { return }
             pluginSync.recordRemoval(id)
+        case .social:
+            socialSync.recordRemoval(id)
         case .playback, .preferences: return
         }
         scheduleSync(SyncRequest(publicationDomains: [domain]))
@@ -348,32 +366,65 @@ final class SyncService: ObservableObject {
     /// another device is lost.
     func uploadNow() async -> Bool {
         await runManually(.upload) {
-            lastPublishedPlayback = nil
-            preferencesSync.forcePublication()
-            pluginSync.forcePublication()
-            accountSync.forcePublication()
-            await synchronizeNow(refreshing: [])
+            self.lastPublishedPlayback = nil
+            self.preferencesSync.forcePublication()
+            self.pluginSync.forcePublication()
+            self.accountSync.forcePublication()
+            self.socialSync.forcePublication()
+            await self.synchronizeNow(refreshing: [])
         }
     }
 
     /// Takes in what the other devices published, then publishes this one's changes.
     func syncNow() async -> Bool {
         await runManually(.sync) {
-            pluginSync.retryRejected()
-            accountSync.retryRejected()
-            await synchronizeNow()
+            self.pluginSync.retryRejected()
+            self.accountSync.retryRejected()
+            await self.synchronizeNow()
         }
     }
 
-    private func runManually(_ activity: ManualActivity, _ work: () async -> Void) async -> Bool {
+    private func runManually(_ activity: ManualActivity, _ work: @escaping () async -> Void) async -> Bool {
         guard enabled, connected, manualActivity == nil else { return false }
         manualActivity = activity
         defer { manualActivity = nil }
         RunLog.info(.sync, activity == .upload ? "手动上传" : "手动同步")
-        await work()
+        do {
+            try await withTimeout(seconds: 15) {
+                await work()
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
         guard enabled, connected, errorMessage == nil else { return false }
         recordSuccess(always: true)
         return true
+    }
+
+    private func withTimeout<T: Sendable>(
+        seconds: TimeInterval,
+        operation: @escaping @MainActor () async throws -> T
+    ) async throws -> T {
+        let timeoutNanos = UInt64(max(1, seconds) * 1_000_000_000)
+        return try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask {
+                try await operation()
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: timeoutNanos)
+                throw NSError(
+                    domain: "CodaLocalSync",
+                    code: -1001,
+                    userInfo: [
+                        NSLocalizedDescriptionKey: "同步文件夹响应超时（可能是云盘尚未下载完成），建议改用上方「本地导出 / 导入」直接备份恢复。"
+                    ]
+                )
+            }
+            let result = try await group.next()!
+            group.cancelAll()
+            return result
+        }
     }
 
     /// At most once a minute for automatic rounds: views observe this.
@@ -469,6 +520,10 @@ final class SyncService: ObservableObject {
                         repository: repository, connectionID: connectionID, clock: clock)
                 case .accounts:
                     try await accountSync.synchronize(
+                        reading: request.refreshDomains.contains(domain),
+                        repository: repository, connectionID: connectionID, clock: clock)
+                case .social:
+                    try await socialSync.synchronize(
                         reading: request.refreshDomains.contains(domain),
                         repository: repository, connectionID: connectionID, clock: clock)
                 }

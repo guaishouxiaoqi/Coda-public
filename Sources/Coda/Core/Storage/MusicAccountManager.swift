@@ -103,25 +103,11 @@ final class MusicAccountManager: ObservableObject {
 
     /// Product/version validation happens before accessing or writing credentials.
     static func decodeLoginTransfer(_ text: String) throws -> LoginTransfer {
-        // Clipboard providers may prepend a UTF-8 BOM to otherwise valid JSON.
-        // Strip only that marker; payload size and schema checks remain strict.
-        let json = text.hasPrefix("\u{feff}") ? String(text.dropFirst()) : text
-        guard json.utf8.count <= 5_000_000,
-              let transfer = try? JSONDecoder().decode(LoginTransfer.self, from: Data(json.utf8)),
+        guard text.utf8.count <= 5_000_000,
+              let transfer = try? JSONDecoder().decode(LoginTransfer.self, from: Data(text.utf8)),
               transfer.format == "coda-login", transfer.version == 1,
               !transfer.accounts.isEmpty, transfer.accounts.count <= 100 else { throw TransferError.invalid }
         return transfer
-    }
-
-    /// Validate all accounts before writing anything to credential storage.
-    static func validateLoginTransfer(_ transfer: LoginTransfer) throws {
-        var seen = Set<String>()
-        for item in transfer.accounts {
-            guard !item.userID.isEmpty, item.userID != "0",
-                  item.id == "\(item.provider.rawValue):\(item.userID)",
-                  seen.insert(item.id).inserted else { throw TransferError.invalid }
-            guard item.provider.platform.acceptsImported(item) else { throw TransferError.invalid }
-        }
     }
 
     /// Validate the entire payload before writing; importing never replaces the active session.
@@ -129,7 +115,13 @@ final class MusicAccountManager: ObservableObject {
         guard !isSwitching else { throw MusicProviderError.unsupported }
         RunLog.info(.account, "导入登录数据")
         let transfer = try Self.decodeLoginTransfer(text)
-        try Self.validateLoginTransfer(transfer)
+        var seen = Set<String>()
+        for item in transfer.accounts {
+            guard !item.userID.isEmpty, item.userID != "0",
+                  item.id == "\(item.provider.rawValue):\(item.userID)",
+                  seen.insert(item.id).inserted else { throw TransferError.invalid }
+            guard item.provider.platform.acceptsImported(item) else { throw TransferError.invalid }
+        }
         // Capture current credentials in the same write so a storage failure is atomic.
         let activeID = currentID
         let imported = transfer.accounts.filter { $0.id != activeID }
@@ -277,6 +269,7 @@ final class MusicAccountManager: ObservableObject {
         try persist(next)
         try platform.restoreSession(item)
         AggregateMode.shared.setEnabled(true, provider: provider)
+        Task { await LyricsSelectionCache.shared.clear() }
         await activate(provider)
     }
 
@@ -291,6 +284,8 @@ final class MusicAccountManager: ObservableObject {
         guard !userID.isEmpty, userID != "0" else { throw MusicProviderError.missingTrack }
         try rememberCurrent()
         let id = "\(provider.rawValue):\(userID)"
+        let hadOtherAccount = accounts.contains { $0.provider == provider && $0.id != id }
+        let wasLiveUser = (liveUserID(of: provider) == userID) || (currentID == id)
         var item = MusicAccount(id: id, provider: provider, userID: userID, nickname: name, credentials: credentials)
         let existing = accounts.first { $0.id == id }
         item.membership = existing?.membership
@@ -298,9 +293,16 @@ final class MusicAccountManager: ObservableObject {
         var next = accounts.filter { $0.id != id }; next.append(item)
         try persist(next)
         let account = AccountStore.shared
-        // A platform's first account is used right away; with no base session it also becomes the base.
-        if !next.contains(where: { $0.provider == provider && $0.id != id }) {
+        // A platform's first account is used right away, and re-signing the live account
+        // pushes fresh credentials to the plugin runtime immediately. Adding a second account
+        // leaves the first account's live session and the primary platform untouched.
+        if !hadOtherAccount {
+            try? provider.platform.restoreSession(item)
             AggregateMode.shared.setEnabled(true, provider: provider)
+            Task { await LyricsSelectionCache.shared.clear() }
+        } else if wasLiveUser {
+            try? provider.platform.restoreSession(item)
+            Task { await LyricsSelectionCache.shared.clear() }
         }
         if !account.hasAuthCookie { await AggregateMode.shared.adoptBase() }
         await AggregateMode.shared.refresh(force: true)
@@ -308,7 +310,13 @@ final class MusicAccountManager: ObservableObject {
     }
 
     func addedMessage(for item: MusicAccount) -> String {
-        AggregateMode.shared.isUsing(item) ? "已启用\(item.nickname)" : "已添加\(item.nickname)，可在账号列表中启用"
+        guard AggregateMode.shared.isUsing(item) else {
+            return "已添加\(item.nickname)，可在账号列表中启用"
+        }
+        if AggregateMode.shared.libraries[item.provider]?.error != nil {
+            return "已启用\(item.nickname)（资料库暂未刷新，可稍后重试）"
+        }
+        return "已启用\(item.nickname)"
     }
 
     private func activate(_ provider: MusicProvider) async {
@@ -389,6 +397,41 @@ final class MusicAccountManager: ObservableObject {
         RunLog.info(.sync, "其他设备已退出 \(item.provider.name) 账号，本机同步退出")
         try await remove(item, synced: true)
         return accounts.contains { $0.id == id } ? .later : .applied
+    }
+
+    /// Restores accounts directly from a local backup archive without requiring
+    /// `isBootstrapped` or re-login. Adopts live sessions and enables aggregate providers.
+    @discardableResult
+    func importBackupAccounts(_ incoming: [SyncedAccount]) throws -> Int {
+        guard !incoming.isEmpty else { return 0 }
+        var next = accounts
+        var count = 0
+        for value in incoming where value.isValid {
+            let provider = value.provider
+            var item = value.account
+            let isFirst = !next.contains { $0.provider == provider }
+            if let index = next.firstIndex(where: { $0.id == item.id }) {
+                item.membership = next[index].membership
+                item.avatarURL = item.avatarURL ?? next[index].avatarURL
+                next[index] = item
+            } else {
+                next.append(item)
+            }
+            if liveUserID(of: provider) == item.userID {
+                provider.platform.adoptRenewedSession(item.credentials)
+            } else if provider != AccountStore.shared.provider {
+                try? restoreSession(of: item)
+            }
+            if isFirst { AggregateMode.shared.setEnabled(true, provider: provider) }
+            syncedChanges.insert(item.id)
+            count += 1
+        }
+        if count > 0 {
+            try persist(next)
+            finishSyncedChanges()
+            RunLog.info(.sync, "已从本地备份恢复 \(count) 个账号")
+        }
+        return count
     }
 
     /// Puts what a sync round changed in use and checks the new logins.

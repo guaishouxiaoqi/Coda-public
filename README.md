@@ -1,208 +1,121 @@
-<p align="center">
-  <img src="docs/assets/icon.png" width="128" alt="Coda 图标">
-</p>
+<div align="center">
 
-<h1 align="center">Coda</h1>
+<img src="docs/assets/icon.png" width="88" height="88" alt="Coda 7obu 增强版图标">
 
-<h3 align="center">好的音乐，没有“围墙”</h3>
+# Coda 7obu 增强版 · Apple
 
-<p align="center">面向 Mac、iPhone 与 iPad 的原生 SwiftUI 音乐客户端。</p>
+原生 iPhone / iPad / macOS 音乐客户端（iOS 16+ · macOS 15+）。
 
-<p align="center">
-  macOS 15+ · iOS / iPadOS 16+ · 开源免费
-</p>
+基于 [Wow-CaiCai/Coda](https://github.com/Wow-CaiCai/Coda) 的开源增强版（AGPL-3.0）
 
-<p align="center">
-  <a href="https://t.me/+pn4N_e-CBCZiMTc9">加入 Telegram 交流群</a>
-</p>
+**中文** | [English](README_EN.md)
 
-<p align="center">
-  <img src="docs/assets/screenshots/mac/player.png" width="88%" alt="Mac 正在播放：同步歌词与流动背景">
-</p>
+[![AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue?style=flat-square)](LICENSE)
+[![Platforms](https://img.shields.io/badge/Platform-iOS_%7C_iPadOS_%7C_macOS-black?style=flat-square)](#下载)
 
-<p align="center">
-  <img src="docs/assets/screenshots/ios/bigcover-1.png" width="19%" alt="正在播放：果实">
-  <img src="docs/assets/screenshots/ios/bigcover-2.png" width="19%" alt="正在播放：WILDFLOWER">
-  <img src="docs/assets/screenshots/ios/bigcover-4.png" width="19%" alt="正在播放：海浪">
-  <img src="docs/assets/screenshots/ios/bigcover-6.png" width="19%" alt="正在播放：阿司匹林">
-  <img src="docs/assets/screenshots/ios/bigcover-11.png" width="19%" alt="正在播放：Havana">
-</p>
+</div>
 
 ---
-
-## 横过来，翻一翻封面。
-
-iPhone 横屏时，音乐库、歌单与专辑变成带倒影的封面流，滑过每张封面都有轻微的触感反馈。
-
-<p align="center">
-  <img src="docs/assets/screenshots/ios/coverflow-library.png" width="48%" alt="封面流：音乐库">
-  <img src="docs/assets/screenshots/ios/coverflow-songs.png" width="48%" alt="封面流：歌单中的歌曲">
-</p>
-<p align="center"><sub>Cover Flow</sub></p>
-
-## 每张封面，都是一种颜色。
-
-正在播放页从专辑封面取色，背景随旋律缓缓流动。冷调的深海、暖调的落日、黑白的森林，每首歌都有自己的房间。
-
-<p align="center">
-  <img src="docs/assets/screenshots/ios/bigcover-3.png" width="23%" alt="正在播放：爱人">
-  <img src="docs/assets/screenshots/ios/bigcover-5.png" width="23%" alt="正在播放：太聪明">
-  <img src="docs/assets/screenshots/ios/bigcover-7.png" width="23%" alt="正在播放：浴室">
-  <img src="docs/assets/screenshots/ios/bigcover-8.png" width="23%" alt="正在播放：总有一天你会出现在我身边">
-</p>
-<p align="center">
-  <img src="docs/assets/screenshots/ios/bigcover-9.png" width="23%" alt="正在播放：不称职的天才">
-  <img src="docs/assets/screenshots/ios/bigcover-10.png" width="23%" alt="正在播放：暴风雨">
-  <img src="docs/assets/screenshots/ios/bigcover-12.png" width="23%" alt="正在播放：Cruel Summer">
-  <img src="docs/assets/screenshots/ios/bigcover-13.png" width="23%" alt="正在播放：exile">
-</p>
-<p align="center">
-  <img src="docs/assets/screenshots/ios/player-4.png" width="23%" alt="正在播放：还在流浪">
-  <img src="docs/assets/screenshots/ios/player-5.png" width="23%" alt="正在播放：我不难过">
-  <img src="docs/assets/screenshots/ios/player-7.png" width="23%" alt="正在播放：スパークル">
-  <img src="docs/assets/screenshots/ios/player-14.png" width="23%" alt="正在播放：我想念">
-</p>
-<p align="center"><sub>封面取色的正在播放页</sub></p>
-
-## 歌词，随音乐一起流动。
-
-逐行同步，也可逐字同步，支持人工校对的 AMLL TTML 歌词。翻译就在原文下方，日语歌曲附带罗马音与假名注音。歌词来源在多个平台间自动优选，只留下正文，不再被作词、作曲、版权声明打断。
-
-<p align="center">
-  <img src="docs/assets/screenshots/ios/lyrics-6.png" width="23%" alt="逐字歌词：我想念">
-  <img src="docs/assets/screenshots/ios/lyrics-7.png" width="23%" alt="逐字歌词：绅士">
-  <img src="docs/assets/screenshots/ios/lyrics-4.png" width="23%" alt="逐字歌词：季候风">
-  <img src="docs/assets/screenshots/ios/comments.png" width="23%" alt="歌曲评论">
-</p>
-<p align="center"><sub>歌词 · 评论</sub></p>
-
-## 专辑与歌单，各有各的样子。
-
-页面底色同样取自封面，深色专辑沉静，浅色专辑明亮。封面、曲目数、时长与发行日期安放在同一处，一键播放或收藏。
-
-<p align="center">
-  <img src="docs/assets/screenshots/ios/album-3.png" width="23%" alt="专辑：11月的萧邦">
-  <img src="docs/assets/screenshots/ios/album-5.png" width="23%" alt="专辑：魔杰座">
-  <img src="docs/assets/screenshots/ios/album-7.png" width="23%" alt="专辑：ヨスガノソラ">
-  <img src="docs/assets/screenshots/ios/album-12.png" width="23%" alt="专辑：君の名は。">
-</p>
-<p align="center">
-  <img src="docs/assets/screenshots/ios/album-10.png" width="23%" alt="专辑：未完成">
-  <img src="docs/assets/screenshots/ios/album-13.png" width="23%" alt="专辑：初。爱">
-  <img src="docs/assets/screenshots/ios/album-16.png" width="23%" alt="专辑：署前街少年">
-  <img src="docs/assets/screenshots/ios/album-17.png" width="23%" alt="专辑：绅士">
-</p>
-<p align="center"><sub>专辑</sub></p>
-
----
-
-## 每块屏幕，都是原生体验。
-
-一套 SwiftUI 界面，随窗口大小、设备尺寸与横竖屏自然适配。
-
-### iPhone
-
-握在手里刚刚好。喜欢的音乐、创建与收藏的歌单、最近播放、下载与云盘，都在你的资料库里。迷你播放条轻点即放大为正在播放页；横过来，页面一分为二：左边是封面，右边是歌词。
-
-<p align="center">
-  <img src="docs/assets/screenshots/ios/lyrics.png" width="18%" alt="正在播放：歌词">
-  <img src="docs/assets/screenshots/ios/landscape-player.png" width="64%" alt="横屏正在播放与同步歌词">
-</p>
-<p align="center"><sub>iOS 26 正在播放</sub></p>
-
-### iPad
-
-侧边栏收纳平台、资料库与歌单，悬浮迷你播放条始终触手可及。横屏时，推荐货架横向舒展，探索页按分类陈列歌单，正在播放与歌词或评论并排而立。
-
-<p align="center">
-  <img src="docs/assets/screenshots/ipad/home.png" width="48%" alt="横屏推荐与侧边栏">
-  <img src="docs/assets/screenshots/ipad/explore.png" width="48%" alt="探索：搜索与分类歌单">
-</p>
-<p align="center">
-  <img src="docs/assets/screenshots/ipad/player.png" width="48%" alt="横屏正在播放与同步歌词">
-  <img src="docs/assets/screenshots/ipad/comments.png" width="48%" alt="横屏正在播放与歌曲评论">
-</p>
-<p align="center">
-  <img src="docs/assets/screenshots/ipad/playlist.png" width="48%" alt="歌单页双列歌曲">
-  <img src="docs/assets/screenshots/ipad/artist.png" width="48%" alt="歌手页与热门单曲">
-</p>
-<p align="center">
-  <img src="docs/assets/screenshots/ipad/search.png" width="48%" alt="聚合搜索">
-  <img src="docs/assets/screenshots/ipad/library.png" width="48%" alt="音乐库">
-</p>
-<p align="center"><sub>iPadOS 26 · 推荐 · 探索 · 正在播放 · 评论 · 歌单 · 歌手 · 搜索 · 音乐库</sub></p>
-
-### Mac
-
-为桌面而生的大画布。侧边栏一目了然，悬浮播放条安静地停在底部，点开即放大为全屏播放页，把歌词变成整面墙的风景。
-
-<p align="center">
-  <img src="docs/assets/screenshots/mac/home.png" width="48%" alt="Mac 推荐页与侧边栏、悬浮播放条">
-  <img src="docs/assets/screenshots/mac/explore.png" width="48%" alt="Mac 探索页">
-</p>
-<p align="center">
-  <img src="docs/assets/screenshots/mac/lyrics.png" width="48%" alt="Mac 正在播放与同步歌词">
-  <img src="docs/assets/screenshots/mac/comments.png" width="48%" alt="Mac 正在播放与歌曲评论">
-</p>
-<p align="center">
-  <img src="docs/assets/screenshots/mac/album.png" width="48%" alt="Mac 专辑页">
-  <img src="docs/assets/screenshots/mac/artist.png" width="48%" alt="Mac 歌手页">
-</p>
-<p align="center"><sub>macOS · 推荐 · 探索 · 正在播放 · 评论 · 专辑 · 歌手</sub></p>
-
-## 还有更多内容等你探索
-
-- **AutoMix**：在设备上分析节拍与小节，让前后两首歌自然衔接；也可改为固定交叉淡化。
-- **听歌报告**：按周、月、年或全部时间统计时长、常听歌曲与歌手，可生成分享卡片。
-- **离线与缓存**：下载歌曲离线播放，边播边缓存；没有插件也能播放已下载的歌曲。
-- **收藏与评论**：一首歌可收藏到任一平台的歌单，评论栏可切换平台查看。
-- **iCloud 同步**：账号、插件与偏好设置在多台设备间保持一致。
 
 ## 下载
 
-前往 [Releases](https://github.com/Wow-CaiCai/Coda/releases) 获取最新版本，更新内容见 [CHANGELOG](CHANGELOG.md)。
+<!-- DOWNLOADS:START -->
+**最新版本：v1.7.4 · Apple 端**
 
-- **Mac**：使用 ad-hoc 签名，未经公证，首次打开需在「系统设置 › 隐私与安全性」中允许。支持 Apple 芯片与 Intel，应用内置自动更新。
-- **iPhone / iPad**：提供未签名 IPA，可通过 AltStore 或 SideStore 安装，并添加源以接收更新。
-- 安装后请先在「设置 › 插件」添加插件，才能搜索和播放在线内容。
+<table width="100%">
+<tr>
+<td width="50%" valign="top">
+<b>iPhone / iPad</b><br>
+iOS / iPadOS 16+ · 含桌面小组件<br>
+<a href="https://github.com/91vrvd/Coda/releases/download/v1.7.4/Coda-1.7.4-iOS.ipa"><b>下载 IPA</b></a> · <a href="https://raw.githubusercontent.com/91vrvd/Coda/main/altstore.json">AltStore 源</a>
+</td>
+<td width="50%" valign="top">
+<b>macOS</b><br>
+macOS 15+ · Apple 芯片与 Intel 通用<br>
+<a href="https://github.com/91vrvd/Coda/releases/download/v1.7.4/Coda-1.7.4-macOS-Universal.zip"><b>下载 Universal ZIP</b></a>
+</td>
+</tr>
+</table>
 
-## 交流
+<sub>累计下载 4,083 · iOS 3,854 · macOS 229 · 每日更新</sub>
+<!-- DOWNLOADS:END -->
 
-欢迎加入 [Coda Telegram 交流群](https://t.me/+pn4N_e-CBCZiMTc9)，交流使用心得、反馈问题与建议。
+> 需要 Windows 10/11 或 Android 8.0+ 版本？请前往独立仓库：[91vrvd/Coda-CrossPlatform](https://github.com/91vrvd/Coda-CrossPlatform)
 
-## 站在开源的肩膀上
+<sub>iOS 安装提醒：侧载签名时请勿开启「移除 embedded」，改主 Bundle ID 请同步修改小组件 ID。详见 [安装指南](docs/INSTALL.md)。</sub>
 
-以下开源仓库让 Coda 成为可能；方式为「参考」的仓库仅作为协议、思路或视觉参考，未复制源码。版本、许可证与改动说明见[第三方参考索引](ThirdPartyNotices/README.md)。
+## 功能一览
 
+本软件面向 iPhone、iPad 与 Mac 提供原生 SwiftUI 音乐体验，聚集了：**统一五模式播控与快捷歌单切换**、**全平台收藏融合与按平台精准聚合漫游 2.0**、**离线内嵌 Folia 19 套动态歌词舞台与长按 WebGL 歌词分享卡片**、**Folia 车机免二次操作自动互联互控与蓝牙歌词独立开关**、**5.1/7.1 全景声主唱还原下混**、**48kHz K 歌录音棚与本地/在线 AI 分轨伴奏**、**专业升降调/变速无极补偿与 38 套音效 10 段 EQ**、**多平台原生高清 MV 全幅影院（按需开启）**、**高潮定位与高潮速听连播**、**双引擎听歌识曲与本机离线音乐扫描**、**Metal 水波纹切歌与全端自定义壁纸**、**锁屏控制/灵动岛与 iOS 16+ 120Hz 桌面小组件**、**车载蓝牙系统音量真同步/打断恢复、驾驶模式与 CarPlay 单击切模式**、**平台云端双向同步队列**、**听歌报告 v2（日维度/专辑榜/跨源去重/CSV 与 JSON v2 备份）**、**音乐库显示管理、列表直点红星取消喜欢、歌曲过渡快捷切换与音质体积悬浮栏**、**自定义播放页功能栏与 3 套底栏样式**、**设置精准搜索**、**`.codabackup` 免重登本地同步备份**、**跨端「一起听」同步房间**及**纯净原版省电模式与闪退一键上报**。
 
-| 仓库                                                                                                                                 | 在 Coda 中的作用                                 | 方式 |
-| -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------ |
-| [missuo/kumone](https://github.com/missuo/kumone)                                                                                    | 上游项目                                         | 使用 |
-| [youshen2/MeloX](https://github.com/youshen2/MeloX)                                                                                  | 播放引擎、AutoMix、逐字歌词与滚动动效            | 使用 |
-| [mjhydri/BeatNet](https://github.com/mjhydri/BeatNet)                                                                                | AutoMix 节拍分析模型（CC BY 4.0，经 MeloX 转换） | 使用 |
-| [dimitris-c/AudioStreaming](https://github.com/dimitris-c/AudioStreaming)                                                            | 流式播放                                         | 使用 |
-| [amll-dev/amll-ttml-db](https://github.com/amll-dev/amll-ttml-db)                                                                    | TTML 逐字歌词（运行时下载）                      | 使用 |
-| [WXRIW/Lyricify-Lyrics-Helper](https://github.com/WXRIW/Lyricify-Lyrics-Helper)                                                      | 歌词获取与 KRC 解码                              | 使用 |
-| [sodahub-org/libresoda](https://github.com/sodahub-org/libresoda) · [guohuiyuan/music-lib](https://github.com/guohuiyuan/music-lib) | 加密音频解密                                     | 使用 |
-| [Mintcolour/bodian-music-api](https://github.com/Mintcolour/bodian-music-api)                                                        | `lrcx` 逐字歌词解码                              | 使用 |
-| [XIaodou0416/Beans-Music](https://github.com/XIaodou0416/Beans-Music)                                                                | 平台数据模型与错误类型                           | 使用 |
-| [sodahub-org/sodam](https://github.com/sodahub-org/sodam)                                                                            | 听歌模式图标                                     | 使用 |
-| [lucide-icons/lucide](https://github.com/lucide-icons/lucide)                                                                        | 一些界面图标                                     | 使用 |
-| [sparkle-project/Sparkle](https://github.com/sparkle-project/Sparkle)                                                                | macOS 自动更新                                   | 使用 |
-| [chthollyphile/folia-major](https://github.com/chthollyphile/folia-major)                                                            | 插件能力接口与数据形状                           | 参考 |
-| [lyswhut/lx-music-mobile](https://github.com/lyswhut/lx-music-mobile)                                                                | 自定义音源脚本协议                               | 参考 |
-| [jiajia2222/Moumusic](https://github.com/jiajia2222/Moumusic)                                                                        | 自定义音源导入与 JavaScriptCore 承载             | 参考 |
-| [jayfunc/BetterLyrics](https://github.com/jayfunc/BetterLyrics)                                                                      | 流光背景与歌词高亮的视觉参考                     | 参考 |
-| [FFmpeg/FFmpeg](https://github.com/FFmpeg/FFmpeg)                                                                                    | MP4 重排思路                                     | 参考 |
+**v1.7.4 更新**：Apple 端大版本升级（macOS Build 147 / iOS & iPadOS Build 148 热修：修复 iPad 打开设置页黑屏与返回键卡死）——**新增**跨平台音乐社交（常驻「用户」搜索/动态广场/个人主页/关注同步）、跨平台缓存与下载复用及批量「缓存转本地」、音源与歌词优选独立拖拽排序页、全站 A–Z 字母索引栏、歌手艺术字 Logo/简介/最新发布卡片、流程化 8 大分组设置页与播放页功能栏精简编辑器、iOS 控制中心与锁屏歌单快捷推荐卡片、动态封面蜂窝省流、汽水听歌时长与偏好双向同步，以及 macOS 桌面 4 项升级（桌面歌词锁定鼠标穿透、触控板微调进度/音量、独立全屏空间、自定义下载目录与迁移）。**修复与提速**：修复启动竞态死锁崩溃（#79）；Folia 动态歌词彻底修复方形封面横向溢出与上下黑边，恢复 100% 贴边全屏；专项优化 macOS 桌面卡顿（预编译正则、ASCII 快路径与缓存、网络状态去重、状态切片与目录分片恢复、切页提速至 `0.16s`）；修复 `AggregateRoamingService` 100% CPU 死循环、Safari 极简底栏遮挡与上滑误弹键盘、流媒体缓存 OOM 防护、手动切音质保护、短打断智能恢复、跨平台随机播放统一、歌词缓存策略及自定义字体状态隔离（#74）。
 
-Coda 以 [AGPL-3.0-or-later](LICENSE) 发布；部分改编文件保留原许可证，并在文件头以 `SPDX-License-Identifier` 标明。
+**v1.7.3 更新**：四端同号同步升级（Build 140），集中修复 11 项最新社区反馈——修复 iOS 16.4 Folia 动态歌词仅停留在切换后首句（#76，`syncClock` 播放态推进 + rAF/定时器兜底 + iOS 16 禁用异常 `OffscreenCanvas`）；重构逐字歌词字形独立渲染，解决英文字母 `y`/`v` 左上角提前剥离跳动（#68）；音质快捷悬浮窗改为向上展开并在控制栏收起时自动关闭（#69/#70）；完成全仓库 SF Symbols 审计补齐 iOS 16 图标回退（#72）；修复自定义字体导入无反应（#74）；修复 iOS 16 播放页下载误报与弹窗衔接丢弃、补齐侧载前台回退（#75）；Safari 极简底栏新增独立搜索放大镜按钮（#77）；修复「多选歌曲下载…」点不动并恢复歌单多选批量删歌/收藏/下载（#78）；美化小组件切歌按钮并为暂停态补齐底部播控栏（#71/#73）。
 
-## 支持 Coda
+**v1.7.1 更新**：合入 **Folia 车机免二次操作自动互联与双向互控**、**蓝牙设备显示歌词独立开关（关闭自动清残留）**与 **5.1 全景声主唱还原下混**；并集中修复 16 项社区反馈——将 `CodaWidget` 最低版本降至 iOS 16.0（#54）；修复 iOS 16.4 Folia 歌词卡一句（#64）；修复 iOS 16 菜单下载与复制链接闪退（#67）；修复微信拍照发送后不自动续播（#61）；Cover Flow 默认滑动不自动切歌并补开关（#66）；修复浅色主题状态栏不变色（#65）；优化歌词滑动防误触（#63）与 Safari 极简胶囊底栏灵敏度（#62）；修复首页精选小方块模式滑动跳动（#59）；修复汽水封面签名与缺失兜底（#56）；修复音乐库隐藏歌单/播客失效并新增 `...` 显示管理（#52/#53）；支持歌单内直点红星取消喜欢（#60）；新增播放页歌曲过渡快捷切换（#58）与带体积估算的音质悬浮栏（#55）；汽水听歌时长宿主动态就绪（#57，诚实提示上游接口限制）。
 
-Coda 开源免费。如果它对你有帮助，欢迎自愿捐赠，支持后续开发。
+**v1.7.0 更新**：默认开启真实 iOS 系统音量同步（消除车载蓝牙/按键不同步）与语音/导航/电话打断后 5 步重连恢复，固定音量车机诚实提示外设控音；驾驶模式与 CarPlay 改为单击直切 5 种播放模式（去弹窗）；新增平台云端双向同步离线补传队列（网易云原生兜底，QQ/Spotify 诚实降级）；听歌报告升级 v2（今日维度/专辑榜/10s 跨源去重/BOM CSV/JSON v2）；修复 TrollStore 小组件与灵动岛 `group.wow.caicai.coda` 内嵌权限、iOS 16 折叠/播客刷新/识曲图标/三点菜单/设置页快捷中心，并新增竖屏歌词「显示控制栏」胶囊、隐藏歌单/播客与大封面切歌词开关。
+
+**v1.6.3 改进**：音源优选页常驻展示已启用的 `foreignSongs` 插件供流源（如 Apple Music 换区版等纯供流插件），切歌/切回/重启后不再消失，区块标题直接显示平台名不再误标「未登录」。
+
+**v1.6.2 修复**：修复 iPhone / iPad 在歌曲列表长按或点击 `...` →「播放 MV」时触发 `SIGTRAP` 闪退的问题（#42、#36），精简移除内置 AI 助手及相关配置，并增强 POSIX 信号崩溃堆栈采集与 iOS Commit 信息上报。
+
+**v1.6.1 紧急修复**：修复公开版在常规社区插件下 MV 无法播放的问题（内置原生多平台 MV 兜底解析，无需更换插件，开开关即可直接播放）；修复 Spotify / Apple Music 繁体中文歌名与歌手名、双语斜杠标题（如《最伟大的作品 / Greatest Works of Art》）与英文歌手别名匹配失败的问题；补齐 iPhone 竖屏 MV 错误提示与播放流自动切源兜底。
+
+**v1.6.0 新增**：设置页全面重构与精准搜索、全端原生自定义壁纸、iPhone/iPad 小中大号 120Hz 桌面小组件、统一五模式播控与按平台精准漫游、听歌报告全部/本机/云端三维度、`.codabackup` 免重登本地备份、跨端「一起听」房间、闪退一键上报与三档自动播放策略。
+
+## 界面预览
 
 <p align="center">
-  <img src="site/assets/donate-wechat.png" width="30%" alt="Coda 微信支付收款码">
-  <img src="site/assets/donate-alipay.png" width="30%" alt="Coda 支付宝收款码">
+  <img src="docs/assets/hero-mac.jpg" width="100%" alt="Coda 7obu 增强版 macOS 主界面">
 </p>
-<p align="center"><sub>微信扫一扫 · 支付宝扫一扫</sub></p>
+
+<table width="100%">
+<tr>
+<td width="50%" align="center"><img src="docs/assets/hero-ios-1.jpg" width="260" alt="动态歌词界面"></td>
+<td width="50%" align="center"><img src="docs/assets/hero-ios-2.jpg" width="260" alt="K 歌与播放控制界面"></td>
+</tr>
+</table>
+
+<p align="center">
+  <a href="https://github.com/91vrvd/Coda/releases/tag/v1.5.0">
+    <img src="docs/assets/promo-v150-poster.jpg" width="72%" alt="观看 v1.5.0 功能宣传片（跳转 Release 页面）">
+  </a><br>
+  <sub>点击封面观看 v1.5.0 功能宣传片（28s · Mac & iPhone 双端实机画面）</sub>
+</p>
+
+## 核心功能
+
+- **简洁五模式播控与快捷歌单切换**：顺序、列表循环、单曲循环、随机、漫游五模式合一，轻点切换、长按选单，支持一键切回经典布局。
+- **按平台精准的音乐漫游与全平台收藏**：单平台听歌自动播放该平台私人推荐，全平台收藏歌单自动开启跨平台聚合漫游 2.0，避开重复与跳过曲目。
+- **Folia 动态歌词、K 歌与专业调音**：内置 19 套离线动态歌词舞台、48kHz K 歌录音棚与 AI 分轨伴奏、升降调/变速无极补偿及 38 套音效 10 段 EQ。
+- **锁屏控制、桌面小组件与车载生态**：透明锁屏卡片快捷切模式、清爽灵动岛、iPhone/iPad 小中大号 120Hz 小组件、智能车载蓝牙分级与 CarPlay 实时歌词。
+- **本地同步与免重登备份**：导出导入 `.codabackup` 或本地文件夹，换机重装一键恢复账号、设置、歌单、听歌记录与自定义壁纸。
+- **三维度报告与跨端一起听**：分开查看全部 / 本机 / 云端听歌时长；支持局域网与远程房间和朋友同步听歌，可与 Windows / Android 端互通。
+
+<sub>合规声明：本公开版不包含任何内置第三方插件、音源脚本或硬编码密钥。平台能力由用户自行安装的插件提供。</sub>
+
+## 系统要求
+
+| 平台 | 最低要求 |
+| --- | --- |
+| iPhone / iPad | iOS / iPadOS 16+ |
+| macOS | macOS 15+（Apple Silicon / Intel 通用） |
+
+## 文档
+
+- [全量功能与画廊](docs/FEATURES.md) — 完整功能清单、历史截图与全部细节
+- [安装与构建指南](docs/INSTALL.md) — Apple 端安装、AltStore 源、免重登迁移与源码编译
+- [常见问题（FAQ）](docs/FAQ.md) — 插件说明、小组件排查与闪退反馈
+- [更新日志](CHANGELOG.md) — 历次版本改动记录
+- [Windows / Android 独立仓库](https://github.com/91vrvd/Coda-CrossPlatform) — Windows 10/11 与 Android 8.0+ 跨平台版本
+
+---
+
+<p align="center">
+  <a href="LICENSE">AGPL-3.0</a> ·
+  致谢 <a href="https://github.com/Wow-CaiCai/Coda">Wow-CaiCai/Coda</a> ·
+  <a href="https://github.com/91vrvd/Coda-CrossPlatform">Windows / Android 仓库</a> ·
+  <a href="https://github.com/91vrvd/Coda/issues">问题反馈</a> ·
+  <a href="https://ifdian.net/a/91vrvd">爱发电赞助</a>
+</p>

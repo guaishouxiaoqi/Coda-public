@@ -1,4 +1,38 @@
+import Combine
 import SwiftUI
+
+@MainActor
+private final class SidebarChromeSettings: ObservableObject {
+    static let shared = SidebarChromeSettings()
+    @Published private(set) var enhancedFeaturesEnabled: Bool
+    @Published private(set) var socialDiscoveryEnabled: Bool
+    @Published private(set) var collapsedLibraryProviders: Set<String>
+    @Published private(set) var hiddenLibraryPlaylistIDs: Set<String>
+
+    private init() {
+        let s = SettingsManager.shared
+        enhancedFeaturesEnabled = s.enhancedFeaturesEnabled
+        socialDiscoveryEnabled = s.socialDiscoveryEnabled
+        collapsedLibraryProviders = s.collapsedLibraryProviders
+        hiddenLibraryPlaylistIDs = s.hiddenLibraryPlaylistIDs
+        s.$enhancedFeaturesEnabled.removeDuplicates().assign(to: &$enhancedFeaturesEnabled)
+        s.$socialDiscoveryEnabled.removeDuplicates().assign(to: &$socialDiscoveryEnabled)
+        s.$collapsedLibraryProviders.removeDuplicates().assign(to: &$collapsedLibraryProviders)
+        s.$hiddenLibraryPlaylistIDs.removeDuplicates().assign(to: &$hiddenLibraryPlaylistIDs)
+    }
+
+    func isLibraryProviderCollapsed(_ provider: MusicProvider) -> Bool {
+        collapsedLibraryProviders.contains(provider.rawValue)
+    }
+
+    func isLibraryPlaylistHidden(provider: MusicProvider, id: Int) -> Bool {
+        hiddenLibraryPlaylistIDs.contains("\(provider.rawValue):\(id)")
+    }
+
+    func toggleLibraryProviderCollapsed(_ provider: MusicProvider) {
+        SettingsManager.shared.toggleLibraryProviderCollapsed(provider)
+    }
+}
 
 enum SidebarLayout {
     static let outerInset: CGFloat = 8
@@ -15,10 +49,13 @@ struct SidebarView: View {
     @EnvironmentObject private var account: AccountStore
     @ObservedObject private var accountManager = MusicAccountManager.shared
     @ObservedObject private var aggregateMode = AggregateMode.shared
+    @ObservedObject private var settings = SidebarChromeSettings.shared
+    @ObservedObject private var playlistOrder = PlaylistOrderStore.shared
     @ScaledMetric(relativeTo: .headline) private var identityTextSize: CGFloat = 14
     @ScaledMetric(relativeTo: .title2) private var sectionTextSize: CGFloat = 20
     @State private var newPlaylistProvider: MusicProvider?
     @State private var newPlaylistName = ""
+    @State private var reorderProvider: MusicProvider?
     @State private var showAccountSwitcher = false
     @State private var isHoveringIdentity = false
     @State private var gearTurns: Double = 0
@@ -32,6 +69,9 @@ struct SidebarView: View {
                 row(.home, title: "推荐", icon: "house.fill")
                 // One 探索 entry, as in the tab bar: search with the 精选 shelves under it.
                 row(.search, title: "探索", icon: "safari.fill")
+                if settings.enhancedFeaturesEnabled && settings.socialDiscoveryEnabled {
+                    row(.social, title: "动态", icon: "sparkles.rectangle.stack.fill")
+                }
                 row(.account, title: "音乐库", icon: NavigationSymbol.library)
             } header: {
                 sectionTitle("音乐")
@@ -68,15 +108,18 @@ struct SidebarView: View {
 
                 ForEach(aggregateMode.providers) { provider in
                     let playlists = sidebarPlaylists(of: provider)
+                    let collapsed = settings.isLibraryProviderCollapsed(provider)
                     if !playlists.isEmpty || provider.supports(.playlistCreation) {
                         SidebarSection {
-                            ForEach(playlists) { entry in
-                                playlistRow(entry).transition(playlistTransition)
+                            if !collapsed {
+                                ForEach(playlists) { entry in
+                                    playlistRow(entry).transition(playlistTransition)
+                                }
                             }
                         } header: {
-                            platformHeader(provider)
+                            platformHeader(provider, count: playlists.count, isCollapsed: collapsed)
                         }
-                        .modifier(PlaylistEditAnimation(ids: playlists.map(\.id), owner: libraryOwner))
+                        .modifier(PlaylistEditAnimation(ids: collapsed ? [] : playlists.map(\.id), owner: libraryOwner))
                     }
                 }
             }
@@ -92,25 +135,61 @@ struct SidebarView: View {
     /// One platform's playlists in the library page's order, its 「我喜欢」 first.
     private func sidebarPlaylists(of provider: MusicProvider) -> [PlaylistEntry] {
         let likedID = provider == account.provider ? account.likedSongsPlaylist?.id : nil
-        return aggregateMode.orderedPlaylists(of: provider, likedID: likedID)
-            .map { PlaylistEntry(playlist: $0, provider: provider) }
+        let ordered = playlistOrder.ordered(aggregateMode.orderedPlaylists(of: provider, likedID: likedID), for: provider)
+            .filter { !settings.isLibraryPlaylistHidden(provider: provider, id: $0.id) }
+        return ordered.map { PlaylistEntry(playlist: $0, provider: provider) }
     }
 
-    private func platformHeader(_ provider: MusicProvider) -> some View {
+    private func platformHeader(_ provider: MusicProvider, count: Int, isCollapsed: Bool) -> some View {
         HStack(spacing: 8) {
             PlatformMark(provider: provider, size: 20)
             Text(provider.name)
                 .font(.system(size: sectionTextSize, weight: .bold))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
+            if count > 0 {
+                Text("\(count)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
             Spacer(minLength: 4)
+            Button {
+                withAnimation(AppAnimation.quick) {
+                    settings.toggleLibraryProviderCollapsed(provider)
+                }
+            } label: {
+                HStack(spacing: 3) {
+                    Text(isCollapsed ? "展开" : "收起")
+                    Image(systemName: isCollapsed ? "chevron.down" : "chevron.up")
+                }
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(.primary.opacity(0.06), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(isCollapsed ? "展开\(provider.name)歌单" : "收起\(provider.name)歌单")
+            if count > 1 {
+                Button {
+                    reorderProvider = provider
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .font(.system(size: 13, weight: .medium))
+                        .frame(width: 28, height: SidebarLayout.hitSize)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("排序歌单")
+            }
             if provider.supports(.playlistCreation) {
                 Button {
                     newPlaylistProvider = provider
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 16, weight: .medium))
-                        .frame(width: SidebarLayout.hitSize, height: SidebarLayout.hitSize)
+                        .frame(width: 30, height: SidebarLayout.hitSize)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -191,6 +270,10 @@ struct SidebarView: View {
             Button("取消", role: .cancel) { newPlaylistName = "" }
         } message: { provider in
             Text(provider.name)
+        }
+        .sheet(item: $reorderProvider) { provider in
+            StudioSidebarPlaylistOrderSheet(provider: provider)
+                .environmentObject(account)
         }
     }
 
@@ -508,6 +591,7 @@ struct AccountDetailsView: View {
     @State private var recordError: String?
     @State private var detail: ProfileStatistics?
     @State private var detailFailed = false
+    @State private var showLibraryVisibility = false
 
     private let rankingOnly: Bool
 
@@ -584,6 +668,10 @@ struct AccountDetailsView: View {
             await account.refreshSublists(force: force)
             _ = await (profile, ranking)
         }
+        .sheet(isPresented: $showLibraryVisibility) {
+            LibraryVisibilitySheet()
+                .environmentObject(account)
+        }
     }
 
     private var libraryEntries: [LibraryAccountEntry] { LibraryAccountEntry.enabled }
@@ -610,6 +698,10 @@ struct AccountDetailsView: View {
             extras.append(LibraryShortcut(title: String(localized: "播放排行"), icon: "chart.bar") { openDestination(.playRanking) })
         }
         extras.append(LibraryShortcut(title: String(localized: "听歌报告"), icon: "chart.pie") { openDestination(.listeningReport) })
+        if SettingsManager.shared.enhancedFeaturesEnabled && SettingsManager.shared.socialDiscoveryEnabled {
+            extras.append(LibraryShortcut(title: String(localized: "动态与关注"), icon: "sparkles.rectangle.stack") { openDestination(.socialFeed) })
+        }
+        extras.append(LibraryShortcut(title: String(localized: "管理歌单与分区显示"), icon: "eye") { showLibraryVisibility = true })
         return extras
     }
 
@@ -643,6 +735,9 @@ struct AccountDetailsView: View {
                 }
                 Button { openDestination(.downloaded) } label: { Label("下载", systemImage: "arrow.down.circle") }
                 Button { openDestination(.listeningReport) } label: { Label("听歌报告", systemImage: "chart.pie") }
+                if SettingsManager.shared.enhancedFeaturesEnabled && SettingsManager.shared.socialDiscoveryEnabled {
+                    Button { openDestination(.socialFeed) } label: { Label("动态与关注", systemImage: "sparkles.rectangle.stack") }
+                }
             } label: { PlaylistMoreLabel() }
             .accessibilityLabel("账户选项")
             .accessibilityIdentifier("accountMoreActions")
@@ -892,7 +987,7 @@ struct AccountSwitcherGlassPill: View {
         .accessibilityLabel("管理启用的账号")
         .accessibilityValue(Text("Coda，\(platformCount)"))
         .accessibilityIdentifier("sidebarPlatformMenu")
-        .popover(isPresented: $showPopover, arrowEdge: .bottom) { AccountSwitcherPopover() }
+        .popover(isPresented: $showPopover, arrowEdge: .top) { AccountSwitcherPopover() }
         .task(id: "\(accountManager.currentID ?? "guest")|\(currentAccount?.credentials.hashValue ?? 0)") {
             try? accountManager.rememberCurrent()
             if let current = currentAccount { await accountManager.refreshStatus(of: current) }

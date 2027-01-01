@@ -2240,6 +2240,28 @@ final class CodaIOSUITests: XCTestCase {
         }
         attachScreen("Coda AI Settings with Apple Intelligence card")
 
+        let addCustomAPIButton = app.buttons["aiAddCustomAPIButton"].firstMatch
+        XCTAssertTrue(addCustomAPIButton.waitForExistence(timeout: 8),
+                      "Add custom API button must appear in AI Settings.")
+        addCustomAPIButton.tap()
+        let customAPINav = app.navigationBars["自定义地址"].firstMatch
+        XCTAssertTrue(customAPINav.waitForExistence(timeout: 8),
+                      "Tapping Add custom API must open the custom API editor sheet.")
+        XCTAssertTrue(app.textFields["customAPIBaseURLField"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["customAPIAddFallbackButton"].firstMatch.waitForExistence(timeout: 5))
+        attachScreen("Coda Custom API editor sheet")
+
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["customAPIFetchModelsButton"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["customAPIKeyToggleVisibility"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["customAPIAddHeaderButton"].firstMatch.waitForExistence(timeout: 5))
+        attachScreen("Coda Custom API editor sheet lower")
+
+        let cancelCustomBtn = app.buttons["取消"].firstMatch
+        XCTAssertTrue(cancelCustomBtn.waitForExistence(timeout: 5))
+        cancelCustomBtn.tap()
+        XCTAssertTrue(settingsNav.waitForExistence(timeout: 8))
+
         let doneButton = app.buttons["完成"].firstMatch
         XCTAssertTrue(doneButton.waitForExistence(timeout: 5))
         doneButton.tap()

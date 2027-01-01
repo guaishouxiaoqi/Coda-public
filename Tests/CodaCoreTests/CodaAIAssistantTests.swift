@@ -170,7 +170,7 @@ struct CodaAIAssistantTests {
             byokState: .ready(readyConn)
         ) {
             #expect(conn == readyConn)
-            #expect(fallbackNotice?.contains("BYOK") == true)
+            #expect(fallbackNotice?.contains("自定义 API") == true)
         } else {
             Issue.record("Expected BYOK fallback when Apple Intelligence is unavailable and BYOK is configured")
         }
@@ -197,6 +197,152 @@ struct CodaAIAssistantTests {
     @Test func releaseRepositoryPointsToCodaPublic() {
         #expect(CodaAIConfig.issueRepository == "guaishouxiaoqi/Coda-public")
         #expect(CodaAIConfig.repositoryURL == "https://github.com/guaishouxiaoqi/Coda-public")
+    }
+
+    @Test func baseURLNormalizationFallbacksAndProtocolSequence() {
+        #expect(CodaAIConfig.normalizeBaseURL("https://gw.example.com/v1/") == "https://gw.example.com/v1")
+        #expect(CodaAIConfig.normalizeBaseURL("https://gw.example.com/v1/responses") == "https://gw.example.com/v1")
+        #expect(CodaAIConfig.normalizeBaseURL("https://gw.example.com/v1/chat/completions") == "https://gw.example.com/v1")
+        #expect(CodaAIConfig.normalizeBaseURL("https://gw.example.com/v1/models") == "https://gw.example.com/v1")
+
+        #expect(CodaAIConfig.endpointURL(for: "https://gw.example.com", path: "/responses") == "https://gw.example.com/v1/responses")
+        #expect(CodaAIConfig.endpointURL(for: "https://gw.example.com/v1", path: "/models") == "https://gw.example.com/v1/models")
+        #expect(CodaAIConfig.endpointURL(for: "https://gw.example.com/v2", path: "/chat/completions") == "https://gw.example.com/v2/chat/completions")
+
+        let ordered = CodaAIConfig.orderedValidBaseURLs(
+            primary: "https://primary.example.com/v1/",
+            fallbacks: [
+                "",
+                "http://insecure.example.com/v1",
+                "https://primary.example.com/v1",
+                "https://backup1.example.com/v1",
+                "http://127.0.0.1:8080/v1",
+                "https://backup1.example.com/v1/",
+            ]
+        )
+        #expect(ordered == [
+            "https://primary.example.com/v1",
+            "https://backup1.example.com/v1",
+            "http://127.0.0.1:8080/v1",
+        ])
+
+        #expect(CodaAIAPIProtocol.auto.attemptSequence == [.responses, .chatCompletions])
+        #expect(CodaAIAPIProtocol.responses.attemptSequence == [.responses])
+        #expect(CodaAIAPIProtocol.chatCompletions.attemptSequence == [.chatCompletions])
+
+        #expect(CodaAIAssistantService.shouldFallbackToChatCompletions(statusCode: 404))
+        #expect(CodaAIAssistantService.shouldFallbackToChatCompletions(statusCode: 405))
+        #expect(CodaAIAssistantService.shouldFallbackToChatCompletions(statusCode: 400))
+        #expect(!CodaAIAssistantService.shouldFallbackToChatCompletions(statusCode: 401))
+        #expect(!CodaAIAssistantService.shouldFallbackToChatCompletions(statusCode: 403))
+        #expect(CodaAIAssistantService.shouldTryNextBaseURL(statusCode: 502))
+        #expect(!CodaAIAssistantService.shouldTryNextBaseURL(statusCode: 401))
+    }
+
+    @Test func requestsCarryZeroPresetClientHeadersAndOnlyDualNonEmptyCustomHeaders() {
+        let headers: [CodaAICustomHeader] = [
+            CodaAICustomHeader(name: "", value: ""),
+            CodaAICustomHeader(name: "X-Name-Only", value: "   "),
+            CodaAICustomHeader(name: "   ", value: "value-only"),
+            CodaAICustomHeader(name: "X-Bad\nName", value: "val"),
+            CodaAICustomHeader(name: "X-Test-Header", value: "alpha"),
+            CodaAICustomHeader(name: "x-test-header", value: "beta"),
+        ]
+        let sanitized = CodaAIConfig.sanitizedCustomHeaders(headers)
+        #expect(sanitized.count == 1)
+        #expect(sanitized.first?.value == "beta")
+
+        let noKeyReq = CodaAIAssistantService.buildChatRequest(
+            baseURL: "https://gw.example.com/v1",
+            apiProtocol: .responses,
+            apiKey: nil,
+            customHeaders: [CodaAICustomHeader(name: "", value: "")],
+            model: "test-model",
+            question: "你好",
+            context: "",
+            platformName: "iOS/iPadOS"
+        )
+        #expect(noKeyReq?.url?.absoluteString == "https://gw.example.com/v1/responses")
+        let noKeyHeaders = noKeyReq?.allHTTPHeaderFields ?? [:]
+        #expect(noKeyHeaders["Authorization"] == nil)
+        #expect(noKeyHeaders["User-Agent"] == nil)
+        #expect(noKeyHeaders["x-opencode-session"] == nil)
+        #expect(noKeyHeaders["X-Title"] == nil)
+        #expect(noKeyHeaders["HTTP-Referer"] == nil)
+        #expect(!noKeyHeaders.keys.contains(where: { $0.lowercased().contains("coda") || $0.lowercased().contains("user-agent") }))
+
+        let modelsReq = CodaAIAssistantService.buildModelsRequest(
+            baseURL: "https://gw.example.com/v1",
+            apiKey: "test-token",
+            customHeaders: headers
+        )
+        #expect(modelsReq?.url?.absoluteString == "https://gw.example.com/v1/models")
+        #expect(modelsReq?.httpMethod == "GET")
+        let modelHeaders = modelsReq?.allHTTPHeaderFields ?? [:]
+        #expect(modelHeaders["Authorization"] == "Bearer test-token")
+        #expect(modelHeaders["User-Agent"] == nil)
+        #expect(modelHeaders["X-Name-Only"] == nil)
+        #expect(modelHeaders["x-test-header"] == "beta")
+    }
+
+    @Test func responseAndModelsParsingSupportsResponsesAndChatCompletions() throws {
+        let modelsJSON = #"{"data":[{"id":"model-b"},{"id":"model-a"},{"id":"model-b"}]}"#
+        let parsedModels = CodaAIAssistantService.parseDiscoveredModels(from: Data(modelsJSON.utf8))
+        #expect(parsedModels == ["model-a", "model-b"])
+
+        let altModelsJSON = #"{"models":[{"name":"local-1"},{"id":"local-2"}]}"#
+        #expect(CodaAIAssistantService.parseDiscoveredModels(from: Data(altModelsJSON.utf8)) == ["local-1", "local-2"])
+
+        let responsesDirectJSON = #"{"output_text":"来自 Responses 的回复"}"#
+        #expect(CodaAIAssistantService.parseResponseText(from: Data(responsesDirectJSON.utf8), apiProtocol: .responses) == "来自 Responses 的回复")
+
+        let responsesArrayJSON = #"{"output":[{"content":[{"type":"output_text","text":"段落一"},{"type":"output_text","text":"段落二"}]}]}"#
+        #expect(CodaAIAssistantService.parseResponseText(from: Data(responsesArrayJSON.utf8), apiProtocol: .responses) == "段落一\n段落二")
+
+        let chatJSON = #"{"choices":[{"message":{"content":"来自 Chat Completions 的回复"}}]}"#
+        #expect(CodaAIAssistantService.parseResponseText(from: Data(chatJSON.utf8), apiProtocol: .chatCompletions) == "来自 Chat Completions 的回复")
+        #expect(CodaAIAssistantService.parseResponseText(from: Data(chatJSON.utf8), apiProtocol: .responses) == nil)
+    }
+
+    @Test func profileKeychainCredentialsAreIsolatedAndClearedOnDelete() {
+        #if DEBUG
+        CodaAIKeychainStore.resetTestMemoryStore()
+        #endif
+        let idA = UUID()
+        let idB = UUID()
+        CodaAIKeychainStore.saveAPIKey("key-a", for: idA)
+        CodaAIKeychainStore.saveHeaders([CodaAICustomHeader(name: "X-A", value: "1"), CodaAICustomHeader(name: "", value: "ignored")], for: idA)
+        CodaAIKeychainStore.saveAPIKey("key-b", for: idB)
+        CodaAIKeychainStore.saveHeaders([CodaAICustomHeader(name: "X-B", value: "2")], for: idB)
+
+        #expect(CodaAIKeychainStore.loadAPIKey(for: idA) == "key-a")
+        #expect(CodaAIKeychainStore.loadHeaders(for: idA).count == 1)
+        #expect(CodaAIKeychainStore.loadHeaders(for: idA).first?.name == "X-A")
+        #expect(CodaAIKeychainStore.loadAPIKey(for: idB) == "key-b")
+        #expect(CodaAIKeychainStore.loadHeaders(for: idB).first?.name == "X-B")
+
+        CodaAIKeychainStore.clearAllCredentials(for: idA)
+        #expect(CodaAIKeychainStore.loadAPIKey(for: idA) == nil)
+        #expect(CodaAIKeychainStore.loadHeaders(for: idA).isEmpty)
+        #expect(CodaAIKeychainStore.loadAPIKey(for: idB) == "key-b")
+        #expect(CodaAIKeychainStore.loadHeaders(for: idB).count == 1)
+
+        let profileWithoutKey = CodaCustomAPIProfile(
+            id: idB,
+            name: "本机测试网关",
+            baseURL: "http://127.0.0.1:11434/v1",
+            fallbackBaseURLs: ["https://backup.example.com/v1"],
+            apiProtocol: .auto,
+            model: "local-test"
+        )
+        let state = CodaAIAssistantService.resolveConnectionState(
+            profile: profileWithoutKey,
+            apiKey: nil,
+            customHeaders: []
+        )
+        #expect(state.canCallRemote)
+        #expect(state.readyConnection?.baseURLs.count == 2)
+        #expect(state.readyConnection?.apiKey.isEmpty == true)
     }
 
     @Test func versionMatches0135WhenManifestPresent() throws {

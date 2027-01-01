@@ -16,9 +16,6 @@ struct CodaAIAssistantSheet: View {
 
     @State private var inputText = ""
     @State private var showSettingsSheet = false
-    @State private var draftBaseURL = ""
-    @State private var draftAPIKey = ""
-    @State private var draftModel = ""
     @FocusState private var isInputFocused: Bool
 
     private var isDark: Bool { colorScheme == .dark }
@@ -126,10 +123,7 @@ struct CodaAIAssistantSheet: View {
         .sheet(isPresented: $showSettingsSheet) {
             CodaAIAssistantSettingsSheet(
                 service: service,
-                settings: settings,
-                draftBaseURL: $draftBaseURL,
-                draftAPIKey: $draftAPIKey,
-                draftModel: $draftModel
+                settings: settings
             )
         }
         .onAppear {
@@ -513,6 +507,21 @@ struct CodaAIAssistantSheet: View {
                         }
                     }
                 }
+                if !service.customProfiles.isEmpty {
+                    Section("自定义 API") {
+                        ForEach(service.customProfiles) { profile in
+                            Button {
+                                service.selectProfile(profile.id)
+                                ToastCenter.shared.show("已切换至 \(profile.displayName)")
+                            } label: {
+                                Label(
+                                    profile.displayName,
+                                    systemImage: (service.backendPreference == .customBYOK && service.activeProfile?.id == profile.id) ? "checkmark" : "server.rack"
+                                )
+                            }
+                        }
+                    }
+                }
                 Section("快捷提问") {
                     ForEach(CodaAIAssistantService.hotQuestions, id: \.self) { q in
                         Button(q) {
@@ -613,8 +622,6 @@ struct CodaAIAssistantSheet: View {
 
     private func openSettingsSheet() {
         service.refreshAppleIntelligenceAvailability()
-        draftBaseURL = service.customBaseURL
-        draftModel = service.customModel
         showSettingsSheet = true
     }
 
@@ -795,11 +802,15 @@ private struct CodaAIAppleAvailabilityCard: View {
 private struct CodaAIAssistantSettingsSheet: View {
     @ObservedObject var service: CodaAIAssistantService
     @ObservedObject var settings: SettingsManager
-    @Binding var draftBaseURL: String
-    @Binding var draftAPIKey: String
-    @Binding var draftModel: String
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+
+    @State private var editorContext: CustomAPIEditorContext?
+
+    private struct CustomAPIEditorContext: Identifiable {
+        let id = UUID()
+        let existingProfile: CodaCustomAPIProfile?
+    }
 
     var body: some View {
         NavigationStack {
@@ -830,53 +841,92 @@ private struct CodaAIAssistantSettingsSheet: View {
                 }
 
                 Section {
-                    TextField("Base URL（如 https://your-host/v1）", text: $draftBaseURL)
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                        #endif
+                    if service.customProfiles.isEmpty {
+                        Text("尚未添加自定义 API 地址。可添加 OpenAI Responses / Chat Completions 兼容接口用于测试或个人问答。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(service.customProfiles) { profile in
+                            let isSelected = service.activeProfile?.id == profile.id
+                            let keySaved = service.apiKeyExists(for: profile.id)
+                            let headerCount = service.customHeaderCount(for: profile.id)
+                            HStack(spacing: 10) {
+                                Button {
+                                    service.selectProfile(profile.id)
+                                    ToastCenter.shared.show("已选用 \(profile.displayName)")
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                            .foregroundStyle(isSelected ? Theme.accent : .secondary)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(profile.displayName)
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            Text("\(profile.hostSummary) · \(profile.apiProtocol.title)")
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                            Text(profileMetaText(model: profile.model, hasKey: keySaved, headerCount: headerCount))
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer(minLength: 4)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
 
-                    SecureField(service.hasCustomAPIKey ? "已保存 API Key（留空保持不变）" : "填入你自己的 API Key", text: $draftAPIKey)
+                                Button {
+                                    editorContext = CustomAPIEditorContext(existingProfile: profile)
+                                } label: {
+                                    Image(systemName: "slider.horizontal.3")
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 30, height: 30)
+                                        .background(Color.primary.opacity(0.06), in: Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("编辑 \(profile.displayName)")
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button("删除", role: .destructive) {
+                                    service.deleteProfile(profile.id)
+                                }
+                            }
+                        }
 
-                    TextField("模型名（必填，填入服务商支持的模型 ID）", text: $draftModel)
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        #endif
-
-                    Button("保存配置") {
-                        let state = service.saveCustomConfig(baseURL: draftBaseURL, apiKey: draftAPIKey, model: draftModel)
-                        draftAPIKey = ""
-                        switch state {
-                        case .ready:
-                            ToastCenter.shared.show("已保存自定义 API，在线问答已就绪")
-                            dismiss()
-                        case .offlineOnly:
-                            ToastCenter.shared.show("当前为纯离线知识库秒答模式")
-                            dismiss()
-                        case .missingAPIKey:
-                            ToastCenter.shared.show("已保存其他项，还需填写 API Key 才能启用在线问答")
-                        case .missingBaseURL:
-                            ToastCenter.shared.show("请填写有效的 HTTPS 接口地址（本机调试支持 localhost）")
-                        case .missingModel:
-                            ToastCenter.shared.show("已保存地址与 Key，还需填写模型名才能启用在线问答")
+                        if let active = service.activeProfile, active.effectiveModels.count > 1 {
+                            Picker("当前模型", selection: Binding(
+                                get: { active.model },
+                                set: { service.updateActiveProfileModel($0) }
+                            )) {
+                                ForEach(active.effectiveModels, id: \.self) { modelID in
+                                    Text(modelID).tag(modelID)
+                                }
+                            }
                         }
                     }
 
-                    if service.hasCustomAPIKey || !service.customBaseURL.isEmpty || !service.customModel.isEmpty {
-                        Button("清除配置（回到纯离线秒答）", role: .destructive) {
-                            service.clearCustomConfig()
-                            draftBaseURL = ""
-                            draftAPIKey = ""
-                            draftModel = ""
-                            ToastCenter.shared.show("已清除自定义 API 配置，已回到纯离线秒答")
+                    Button {
+                        editorContext = CustomAPIEditorContext(existingProfile: nil)
+                    } label: {
+                        Label("添加自定义地址", systemImage: "plus.circle.fill")
+                            .foregroundStyle(Theme.accent)
+                    }
+                    .accessibilityIdentifier("aiAddCustomAPIButton")
+
+                    if !service.customProfiles.isEmpty {
+                        Button("清除全部自定义配置", role: .destructive) {
+                            service.clearAllCustomProfiles()
+                            ToastCenter.shared.show("已清除全部自定义 API 配置与钥匙串凭据")
                         }
                     }
                 } header: {
-                    Text("自填 API Key（BYOK）")
+                    Text("自定义 API 地址")
                 } footer: {
-                    Text("纯 BYOK 配置：API Key 仅保存在本机系统钥匙串，绝不随备份导出，也不会使用任何内置个人 Key 或默认代理。")
+                    Text("纯测试 / BYOK 配置：API 密钥与自定义请求头仅保存在本机系统钥匙串，绝不随备份导出，也不会附加任何预设标识头。")
                 }
 
                 Section("关于与反馈") {
@@ -906,9 +956,560 @@ private struct CodaAIAssistantSettingsSheet: View {
             .onAppear {
                 service.refreshAppleIntelligenceAvailability()
             }
+            .sheet(item: $editorContext) { context in
+                CodaCustomAPIEditorSheet(service: service, existingProfile: context.existingProfile)
+            }
         }
         #if os(macOS)
-        .frame(minWidth: 420, idealWidth: 460, minHeight: 500, idealHeight: 560)
+        .frame(minWidth: 420, idealWidth: 460, minHeight: 520, idealHeight: 600)
+        #endif
+    }
+
+    private func profileMetaText(model: String, hasKey: Bool, headerCount: Int) -> String {
+        var parts: [String] = []
+        parts.append(model.isEmpty ? "未填模型" : model)
+        parts.append(hasKey ? "已存密钥" : "无密钥")
+        if headerCount > 0 {
+            parts.append("\(headerCount) 条请求头")
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+// MARK: - Custom API Editor Sheet (Poki + DSH Go Capabilities, Native Coda Form Styling)
+
+private struct CodaCustomAPIEditorSheet: View {
+    @ObservedObject var service: CodaAIAssistantService
+    let existingProfile: CodaCustomAPIProfile?
+    @Environment(\.dismiss) private var dismiss
+
+    private struct FallbackEntry: Identifiable, Equatable {
+        let id = UUID()
+        var url: String
+    }
+
+    @State private var name = ""
+    @State private var baseURL = ""
+    @State private var apiProtocol: CodaAIAPIProtocol = .auto
+    @State private var fallbacks: [FallbackEntry] = []
+    @State private var model = ""
+    @State private var savedModels: [String] = []
+    @State private var apiKey = ""
+    @State private var isAPIKeyVisible = false
+    @State private var hasStoredAPIKey = false
+    @State private var clearStoredAPIKey = false
+    @State private var customHeaders: [CodaAICustomHeader] = [CodaAICustomHeader()]
+    @State private var visibleHeaderIDs: Set<UUID> = []
+    @State private var isFetchingModels = false
+    @State private var modelsError: String?
+    @State private var discoveredModels: [String] = []
+    @State private var showModelPicker = false
+    @State private var loadedInitialValues = false
+
+    private var isEditing: Bool { existingProfile != nil }
+
+    private var canSave: Bool {
+        CodaAIConfig.isValidRemoteEndpoint(baseURL)
+            && !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var canFetchModels: Bool {
+        CodaAIConfig.isValidRemoteEndpoint(baseURL) && !isFetchingModels
+    }
+
+    private var draftHeaderCount: Int {
+        CodaAIConfig.sanitizedCustomHeaders(customHeaders).count
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("名称") {
+                    TextField("名称，例如测试网关（可选）", text: $name)
+                        #if os(iOS)
+                        .autocorrectionDisabled()
+                        #endif
+                        .accessibilityIdentifier("customAPINameField")
+                }
+
+                Section {
+                    TextField("https://.../v1", text: $baseURL)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        #endif
+                        .accessibilityIdentifier("customAPIBaseURLField")
+
+                    Picker("API 协议", selection: $apiProtocol) {
+                        ForEach(CodaAIAPIProtocol.allCases) { proto in
+                            Text(proto.title).tag(proto)
+                        }
+                    }
+                    .accessibilityIdentifier("customAPIProtocolPicker")
+                } header: {
+                    Text("服务地址")
+                } footer: {
+                    Text("「自动」会先尝试 Responses API，地址不支持时自动改用 Chat Completions。仅支持 HTTPS 或本机回环地址（localhost / 127.0.0.1）。")
+                }
+
+                Section {
+                    ForEach($fallbacks) { $entry in
+                        HStack(spacing: 8) {
+                            TextField("备用地址 https://.../v1", text: $entry.url)
+                                #if os(iOS)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .keyboardType(.URL)
+                                #endif
+                            Button {
+                                fallbacks.removeAll { $0.id == entry.id }
+                            } label: {
+                                Image(systemName: "minus.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("移除备用地址")
+                        }
+                    }
+
+                    Button {
+                        fallbacks.append(FallbackEntry(url: ""))
+                    } label: {
+                        Label("添加备用地址", systemImage: "plus")
+                            .foregroundStyle(Theme.accent)
+                    }
+                    .accessibilityIdentifier("customAPIAddFallbackButton")
+                } header: {
+                    Text("备用地址")
+                } footer: {
+                    Text("主地址无法连接时，将按顺序尝试这些备用地址。")
+                }
+
+                Section {
+                    TextField("模型 ID（必填，可手动输入）", text: $model)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        #endif
+                        .accessibilityIdentifier("customAPIModelField")
+
+                    Button {
+                        fetchModelsList()
+                    } label: {
+                        HStack(spacing: 8) {
+                            if isFetchingModels {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                            }
+                            Text(isFetchingModels ? "正在拉取模型列表…" : "从接口拉取模型列表")
+                            Spacer()
+                            if !savedModels.isEmpty {
+                                Text("已选 \(savedModels.count)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .foregroundStyle(canFetchModels ? Theme.accent : .secondary)
+                    }
+                    .disabled(!canFetchModels)
+                    .accessibilityIdentifier("customAPIFetchModelsButton")
+
+                    if let modelsError, !modelsError.isEmpty {
+                        Text(modelsError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+
+                    if !savedModels.isEmpty {
+                        ForEach(savedModels, id: \.self) { item in
+                            HStack {
+                                Button {
+                                    model = item
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: model == item ? "checkmark.circle.fill" : "circle")
+                                            .foregroundStyle(model == item ? Theme.accent : .secondary)
+                                        Text(item)
+                                            .font(.subheadline)
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        Spacer()
+                                    }
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    savedModels.removeAll { $0 == item }
+                                    if model == item {
+                                        model = savedModels.first ?? ""
+                                    }
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("移除模型 \(item)")
+                            }
+                        }
+                    }
+                } header: {
+                    Text("模型")
+                } footer: {
+                    Text("点击拉取会向当前服务地址发送标准 GET /models 请求并弹出搜索勾选列表，也可直接手动填写模型 ID。")
+                }
+
+                Section {
+                    HStack(spacing: 8) {
+                        Group {
+                            if isAPIKeyVisible {
+                                TextField(
+                                    hasStoredAPIKey && !clearStoredAPIKey ? "已保存密钥（留空保持不变）" : "API 密钥（可选）",
+                                    text: $apiKey
+                                )
+                                #if os(iOS)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                #endif
+                            } else {
+                                SecureField(
+                                    hasStoredAPIKey && !clearStoredAPIKey ? "已保存密钥（留空保持不变）" : "API 密钥（可选）",
+                                    text: $apiKey
+                                )
+                            }
+                        }
+                        .accessibilityIdentifier("customAPIKeyField")
+
+                        Button {
+                            isAPIKeyVisible.toggle()
+                        } label: {
+                            Image(systemName: isAPIKeyVisible ? "eye.slash" : "eye")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 28, height: 28)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isAPIKeyVisible ? "隐藏 API 密钥" : "显示 API 密钥")
+                        .accessibilityIdentifier("customAPIKeyToggleVisibility")
+                    }
+
+                    if hasStoredAPIKey && !clearStoredAPIKey {
+                        Button("清除已保存密钥", role: .destructive) {
+                            clearStoredAPIKey = true
+                            apiKey = ""
+                        }
+                        .font(.subheadline)
+                    }
+                } header: {
+                    Text("API 密钥")
+                } footer: {
+                    Text("可选。若填写，仅安全存入本机系统钥匙串，且仅发往此配置的服务地址；留空则不发送 Authorization 头。")
+                }
+
+                Section {
+                    ForEach($customHeaders) { $header in
+                        let isVisible = visibleHeaderIDs.contains(header.id)
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                TextField("标头名称", text: $header.name)
+                                    #if os(iOS)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    #endif
+                                    .font(.subheadline)
+                                    .accessibilityIdentifier("customAPIHeaderNameField")
+
+                                if customHeaders.count > 1 || !header.isBlank {
+                                    Button {
+                                        customHeaders.removeAll { $0.id == header.id }
+                                        if customHeaders.isEmpty {
+                                            customHeaders.append(CodaAICustomHeader())
+                                        }
+                                    } label: {
+                                        Image(systemName: "minus.circle.fill")
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("删除请求头")
+                                }
+                            }
+
+                            Divider()
+
+                            HStack(spacing: 8) {
+                                Group {
+                                    if isVisible {
+                                        TextField("标头值", text: $header.value)
+                                            #if os(iOS)
+                                            .textInputAutocapitalization(.never)
+                                            .autocorrectionDisabled()
+                                            #endif
+                                    } else {
+                                        SecureField("标头值", text: $header.value)
+                                    }
+                                }
+                                .font(.subheadline)
+                                .accessibilityIdentifier("customAPIHeaderValueField")
+
+                                Button {
+                                    if isVisible {
+                                        visibleHeaderIDs.remove(header.id)
+                                    } else {
+                                        visibleHeaderIDs.insert(header.id)
+                                    }
+                                } label: {
+                                    Image(systemName: isVisible ? "eye.slash" : "eye")
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 26, height: 26)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(isVisible ? "隐藏标头值" : "显示标头值")
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+
+                    Button {
+                        customHeaders.append(CodaAICustomHeader())
+                    } label: {
+                        Label("添加请求头", systemImage: "plus")
+                            .foregroundStyle(Theme.accent)
+                    }
+                    .accessibilityIdentifier("customAPIAddHeaderButton")
+                } header: {
+                    HStack {
+                        Text("自定义请求头")
+                        if draftHeaderCount > 0 {
+                            Text("（有效 \(draftHeaderCount) 条）")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } footer: {
+                    Text("可选，默认完全空白且不附带任何预设标识或 User-Agent。仅当名称和值均非空时，才会随此配置的服务地址发送，值将安全存入本机钥匙串。")
+                }
+
+                if let existingProfile {
+                    Section {
+                        Button("删除此配置", role: .destructive) {
+                            service.deleteProfile(existingProfile.id)
+                            ToastCenter.shared.show("已删除配置")
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            .navigationTitle(isEditing ? "编辑自定义地址" : "自定义地址")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { saveAndClose() }
+                        .disabled(!canSave)
+                        .accessibilityIdentifier("customAPISaveButton")
+                }
+            }
+            .onAppear(perform: loadInitialValuesIfNeeded)
+            .sheet(isPresented: $showModelPicker) {
+                CodaModelPickerSheet(
+                    candidates: discoveredModels,
+                    alreadyAdded: Set(savedModels + (model.isEmpty ? [] : [model]))
+                ) { picked in
+                    var merged = savedModels
+                    for item in picked where !merged.contains(item) {
+                        merged.append(item)
+                    }
+                    savedModels = merged
+                    if model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let first = picked.first {
+                        model = first
+                    }
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 440, idealWidth: 480, minHeight: 560, idealHeight: 660)
+        #endif
+    }
+
+    private func loadInitialValuesIfNeeded() {
+        guard !loadedInitialValues else { return }
+        loadedInitialValues = true
+        guard let existing = existingProfile else { return }
+        name = existing.name
+        baseURL = existing.baseURL
+        apiProtocol = existing.apiProtocol
+        fallbacks = existing.fallbackBaseURLs.map { FallbackEntry(url: $0) }
+        model = existing.model
+        savedModels = existing.effectiveModels
+        hasStoredAPIKey = service.apiKeyExists(for: existing.id)
+        let storedHeaders = service.loadHeaders(for: existing.id)
+        customHeaders = storedHeaders.isEmpty ? [CodaAICustomHeader()] : storedHeaders
+    }
+
+    private func effectiveAPIKeyForFetch() -> String? {
+        let typed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty { return typed }
+        if let existing = existingProfile, !clearStoredAPIKey {
+            return service.loadAPIKey(for: existing.id)
+        }
+        return nil
+    }
+
+    private func fetchModelsList() {
+        modelsError = nil
+        isFetchingModels = true
+        let primary = baseURL
+        let backupList = fallbacks.map(\.url)
+        let key = effectiveAPIKeyForFetch()
+        let headers = customHeaders
+
+        Task {
+            defer { isFetchingModels = false }
+            do {
+                let list = try await CodaAIAssistantService.fetchModels(
+                    baseURL: primary,
+                    fallbackBaseURLs: backupList,
+                    apiKey: key,
+                    customHeaders: headers
+                )
+                discoveredModels = list
+                showModelPicker = true
+            } catch {
+                modelsError = error.localizedDescription
+            }
+        }
+    }
+
+    private func saveAndClose() {
+        let profile = CodaCustomAPIProfile(
+            id: existingProfile?.id ?? UUID(),
+            name: name,
+            baseURL: baseURL,
+            fallbackBaseURLs: fallbacks.map(\.url),
+            apiProtocol: apiProtocol,
+            model: model,
+            savedModels: savedModels
+        )
+        service.upsertProfile(
+            profile,
+            apiKeyDraft: apiKey,
+            clearExistingAPIKey: clearStoredAPIKey,
+            customHeaders: customHeaders,
+            makeActive: true
+        )
+        ToastCenter.shared.show("已保存 \(profile.displayName)")
+        dismiss()
+    }
+}
+
+// MARK: - Model Picker Sheet (Search & Multi-Select, DSH Go Style inside Native Coda Sheet)
+
+private struct CodaModelPickerSheet: View {
+    let candidates: [String]
+    let alreadyAdded: Set<String>
+    let onConfirm: ([String]) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var picked: Set<String> = []
+
+    private var visibleCandidates: [String] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return candidates }
+        return candidates.filter { $0.lowercased().contains(q) }
+    }
+
+    private var selectableVisible: [String] {
+        visibleCandidates.filter { !alreadyAdded.contains($0) }
+    }
+
+    private var allVisiblePicked: Bool {
+        !selectableVisible.isEmpty && selectableVisible.allSatisfy { picked.contains($0) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(visibleCandidates, id: \.self) { id in
+                        let isAdded = alreadyAdded.contains(id)
+                        let isPicked = picked.contains(id)
+                        Button {
+                            guard !isAdded else { return }
+                            if isPicked {
+                                picked.remove(id)
+                            } else {
+                                picked.insert(id)
+                            }
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: isAdded ? "checkmark.circle" : (isPicked ? "checkmark.circle.fill" : "circle"))
+                                    .foregroundStyle(isAdded ? Color.secondary : (isPicked ? Theme.accent : Color.secondary))
+                                Text(id)
+                                    .font(.subheadline)
+                                    .foregroundStyle(isAdded ? .secondary : .primary)
+                                    .lineLimit(1)
+                                Spacer()
+                                if isAdded {
+                                    Text("已添加")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isAdded)
+                    }
+                } header: {
+                    HStack {
+                        Text("共 \(candidates.count) 个候选模型")
+                        Spacer()
+                        if !selectableVisible.isEmpty {
+                            Button(allVisiblePicked ? "取消全选" : "全选") {
+                                if allVisiblePicked {
+                                    picked.subtract(selectableVisible)
+                                } else {
+                                    picked.formUnion(selectableVisible)
+                                }
+                            }
+                            .font(.caption)
+                        }
+                    }
+                }
+            }
+            .searchable(text: $query, prompt: "搜索模型 ID")
+            .navigationTitle("选择模型")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(picked.isEmpty ? "添加" : "添加 (\(picked.count))") {
+                        let ordered = candidates.filter { picked.contains($0) }
+                        onConfirm(ordered)
+                        dismiss()
+                    }
+                    .disabled(picked.isEmpty)
+                }
+            }
+            .onAppear {
+                if candidates.count <= 8 {
+                    picked = Set(candidates.filter { !alreadyAdded.contains($0) })
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 400, idealWidth: 440, minHeight: 480, idealHeight: 540)
         #endif
     }
 }

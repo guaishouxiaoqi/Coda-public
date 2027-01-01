@@ -10,45 +10,224 @@ import UIKit
 import AppKit
 #endif
 
-// MARK: - Pure BYOK AI Configuration (ZERO Embedded Keys / Proxies / Free Quotas)
+// MARK: - Pure BYOK / Testing AI Configuration (ZERO Embedded Keys / Proxies / Preset Client Headers)
 
 enum CodaAIConfig {
     static let maxInputChars = 220
     static let maxOutputTokens = 700
+    static let requestTimeout: TimeInterval = 20
+    static let modelsTimeout: TimeInterval = 15
 
     static var issueRepository: String { CodaIdentity.releaseRepository }
     static var repositoryURL: String { "https://github.com/\(CodaIdentity.releaseRepository)" }
-    static var userAgent: String { "Coda/\(ReleaseChecker.currentVersion)" }
 
-    /// Normalizes a user-supplied OpenAI-compatible base URL into a `/chat/completions` endpoint.
-    /// Returns an empty string when input is blank.
-    static func normalizeEndpointURL(_ raw: String) -> String {
+    /// Normalizes a user-supplied base URL by trimming whitespace, trailing slashes,
+    /// and accidentally pasted endpoint suffixes (`/chat/completions`, `/responses`, `/models`).
+    nonisolated static func normalizeBaseURL(_ raw: String) -> String {
         var clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         while clean.hasSuffix("/") { clean.removeLast() }
         guard !clean.isEmpty else { return "" }
+        let suffixes = ["/chat/completions", "/responses", "/models"]
         let lower = clean.lowercased()
-        if lower.hasSuffix("/chat/completions") {
-            return clean
+        for suffix in suffixes where lower.hasSuffix(suffix) {
+            clean = String(clean.dropLast(suffix.count))
+            while clean.hasSuffix("/") { clean.removeLast() }
+            break
         }
-        if lower.hasSuffix("/v1") {
-            return clean + "/chat/completions"
-        }
-        return clean + "/v1/chat/completions"
+        return clean
     }
 
-    /// Accepts `https://` endpoints, or loopback `http://localhost` / `http://127.0.0.1` for local models.
-    static func isValidRemoteEndpoint(_ raw: String) -> Bool {
-        let normalized = normalizeEndpointURL(raw)
-        guard !normalized.isEmpty,
-              let components = URLComponents(string: normalized),
+    /// Legacy helper kept for compatibility: returns the normalized Chat Completions endpoint URL.
+    nonisolated static func normalizeEndpointURL(_ raw: String) -> String {
+        endpointURL(for: raw, path: "/chat/completions")
+    }
+
+    /// Appends an OpenAI-style path (`/responses`, `/chat/completions`, `/models`) to a base URL.
+    /// Respects bases that already end with `/v1` or another `/v<number>` segment.
+    nonisolated static func endpointURL(for rawBaseURL: String, path: String) -> String {
+        let base = normalizeBaseURL(rawBaseURL)
+        guard !base.isEmpty else { return "" }
+        let normalizedPath = path.hasPrefix("/") ? path : "/" + path
+        if base.range(of: #"/v\d+$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return base + normalizedPath
+        }
+        return base + "/v1" + normalizedPath
+    }
+
+    /// Accepts `https://` endpoints, or loopback `http://localhost` / `http://127.0.0.1` / `http://[::1]`.
+    nonisolated static func isValidRemoteEndpoint(_ raw: String) -> Bool {
+        let base = normalizeBaseURL(raw)
+        guard !base.isEmpty,
+              let components = URLComponents(string: base),
               let scheme = components.scheme?.lowercased(),
               let host = components.host?.lowercased(),
               !host.isEmpty else {
             return false
         }
         if scheme == "https" { return true }
-        if scheme == "http", host == "localhost" || host == "127.0.0.1" { return true }
+        if scheme == "http", host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]" {
+            return true
+        }
         return false
+    }
+
+    /// Builds an ordered, deduplicated list of valid base URLs (primary first, then fallbacks).
+    nonisolated static func orderedValidBaseURLs(primary: String, fallbacks: [String]) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for raw in [primary] + fallbacks {
+            let normalized = normalizeBaseURL(raw)
+            guard !normalized.isEmpty, isValidRemoteEndpoint(normalized) else { continue }
+            let key = normalized.lowercased()
+            if seen.insert(key).inserted {
+                result.append(normalized)
+            }
+        }
+        return result
+    }
+
+    /// Returns only custom headers where BOTH name and value are non-empty after trimming
+    /// and free of CR/LF characters. Deduplicates case-insensitively (last entry wins).
+    /// Zero preset or client-identifying headers are ever injected.
+    nonisolated static func sanitizedCustomHeaders(_ headers: [CodaAICustomHeader]) -> [(name: String, value: String)] {
+        var order: [String] = []
+        var values: [String: (name: String, value: String)] = [:]
+        for header in headers {
+            let name = header.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = header.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, !value.isEmpty else { continue }
+            guard !name.contains("\r"), !name.contains("\n"),
+                  !value.contains("\r"), !value.contains("\n"),
+                  !name.contains(":") else {
+                continue
+            }
+            let key = name.lowercased()
+            if values[key] == nil {
+                order.append(key)
+            }
+            values[key] = (name: name, value: value)
+        }
+        return order.compactMap { values[$0] }
+    }
+}
+
+// MARK: - API Protocol & Custom Profiles
+
+enum CodaAIAPIProtocol: String, CaseIterable, Codable, Sendable, Identifiable {
+    case auto
+    case responses
+    case chatCompletions
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .auto: "自动"
+        case .responses: "Responses API"
+        case .chatCompletions: "Chat Completions"
+        }
+    }
+
+    var endpointPath: String {
+        switch self {
+        case .auto, .responses: "/responses"
+        case .chatCompletions: "/chat/completions"
+        }
+    }
+
+    /// Execution sequence for a given base URL.
+    /// `.auto` tries Responses API first, then falls back to Chat Completions if unsupported.
+    nonisolated var attemptSequence: [CodaAIAPIProtocol] {
+        switch self {
+        case .auto: [.responses, .chatCompletions]
+        case .responses: [.responses]
+        case .chatCompletions: [.chatCompletions]
+        }
+    }
+}
+
+struct CodaAICustomHeader: Identifiable, Codable, Equatable, Sendable {
+    let id: UUID
+    var name: String
+    var value: String
+
+    init(id: UUID = UUID(), name: String = "", value: String = "") {
+        self.id = id
+        self.name = name
+        self.value = value
+    }
+
+    var isBlank: Bool {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var isComplete: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+struct CodaCustomAPIProfile: Identifiable, Codable, Equatable, Sendable {
+    let id: UUID
+    var name: String
+    var baseURL: String
+    var fallbackBaseURLs: [String]
+    var apiProtocol: CodaAIAPIProtocol
+    var model: String
+    var savedModels: [String]
+
+    init(
+        id: UUID = UUID(),
+        name: String = "",
+        baseURL: String = "",
+        fallbackBaseURLs: [String] = [],
+        apiProtocol: CodaAIAPIProtocol = .auto,
+        model: String = "",
+        savedModels: [String] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.baseURL = baseURL
+        self.fallbackBaseURLs = fallbackBaseURLs
+        self.apiProtocol = apiProtocol
+        self.model = model
+        self.savedModels = savedModels
+    }
+
+    var displayName: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        if let host = URLComponents(string: CodaAIConfig.normalizeBaseURL(baseURL))?.host, !host.isEmpty {
+            return host
+        }
+        return "自定义地址"
+    }
+
+    var orderedBaseURLs: [String] {
+        CodaAIConfig.orderedValidBaseURLs(primary: baseURL, fallbacks: fallbackBaseURLs)
+    }
+
+    var effectiveModels: [String] {
+        var seen = Set<String>()
+        var list: [String] = []
+        for raw in [model] + savedModels {
+            let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty else { continue }
+            if seen.insert(clean).inserted {
+                list.append(clean)
+            }
+        }
+        return list
+    }
+
+    var hostSummary: String {
+        let primaryHost = URLComponents(string: CodaAIConfig.normalizeBaseURL(baseURL))?.host ?? baseURL
+        let validFallbackCount = max(0, orderedBaseURLs.count - 1)
+        if validFallbackCount > 0 {
+            return "\(primaryHost) · +\(validFallbackCount) 备用"
+        }
+        return primaryHost
     }
 }
 
@@ -65,7 +244,7 @@ enum CodaAIBackendPreference: String, CaseIterable, Codable, Sendable, Identifia
         switch self {
         case .offlineOnly: "离线秒答"
         case .appleIntelligence: "Apple 端侧"
-        case .customBYOK: "自填 Key"
+        case .customBYOK: "自定义 API"
         }
     }
 
@@ -73,7 +252,7 @@ enum CodaAIBackendPreference: String, CaseIterable, Codable, Sendable, Identifia
         switch self {
         case .offlineOnly: "仅离线知识库秒答"
         case .appleIntelligence: "Apple Intelligence 端侧模型"
-        case .customBYOK: "自填 API Key（BYOK）"
+        case .customBYOK: "自定义 API 地址"
         }
     }
 }
@@ -144,15 +323,26 @@ enum CodaAIExecutionPlan: Equatable, Sendable {
     case customBYOK(ResolvedAIConnection, fallbackNotice: String?)
 }
 
-// MARK: - Keychain Storage for User BYOK API Key (Never exported in backups!)
+// MARK: - Keychain Storage (Per-Profile Isolation, Never Exported in Backups!)
 
 enum CodaAIKeychainStore {
-    private static let account = "custom-api-key"
+    private static let legacyAccount = "custom-api-key"
     private static var service: String { CodaIdentity.keychainService("ai-custom-key") }
-    private nonisolated(unsafe) static var testMemoryKey: String?
+    private nonisolated(unsafe) static var testMemoryStore: [String: Data] = [:]
 
-    static func load() -> String? {
-        if CodaIdentity.isRunningUnderUnitTests { return testMemoryKey }
+    private static func keyAccount(for profileID: UUID) -> String {
+        "api-key.\(profileID.uuidString)"
+    }
+
+    private static func headersAccount(for profileID: UUID) -> String {
+        "custom-headers.\(profileID.uuidString)"
+    }
+
+    // Generic raw read/write/delete helpers scoped to this device's Keychain
+    private static func readData(account: String) -> Data? {
+        if CodaIdentity.isRunningUnderUnitTests {
+            return testMemoryStore[account]
+        }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -163,35 +353,33 @@ enum CodaAIKeychainStore {
         var out: AnyObject?
         guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess,
               let data = out as? Data,
-              let text = String(data: data, encoding: .utf8),
-              !text.isEmpty else { return nil }
-        return text
+              !data.isEmpty else { return nil }
+        return data
     }
 
-    static func save(_ raw: String) {
-        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if clean.isEmpty {
-            clear()
+    private static func writeData(_ data: Data?, account: String) {
+        guard let data, !data.isEmpty else {
+            deleteData(account: account)
             return
         }
         if CodaIdentity.isRunningUnderUnitTests {
-            testMemoryKey = clean
+            testMemoryStore[account] = data
             return
         }
-        clear()
+        deleteData(account: account)
         let item: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
-            kSecValueData as String: Data(clean.utf8),
+            kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]
         SecItemAdd(item as CFDictionary, nil)
     }
 
-    static func clear() {
+    private static func deleteData(account: String) {
         if CodaIdentity.isRunningUnderUnitTests {
-            testMemoryKey = nil
+            testMemoryStore.removeValue(forKey: account)
             return
         }
         let query: [String: Any] = [
@@ -201,6 +389,77 @@ enum CodaAIKeychainStore {
         ]
         SecItemDelete(query as CFDictionary)
     }
+
+    // Per-profile API key
+    static func loadAPIKey(for profileID: UUID) -> String? {
+        guard let data = readData(account: keyAccount(for: profileID)),
+              let text = String(data: data, encoding: .utf8),
+              !text.isEmpty else { return nil }
+        return text
+    }
+
+    static func saveAPIKey(_ raw: String, for profileID: UUID) {
+        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        writeData(clean.isEmpty ? nil : Data(clean.utf8), account: keyAccount(for: profileID))
+    }
+
+    static func clearAPIKey(for profileID: UUID) {
+        deleteData(account: keyAccount(for: profileID))
+    }
+
+    // Per-profile custom headers (only complete name+value entries are stored)
+    static func loadHeaders(for profileID: UUID) -> [CodaAICustomHeader] {
+        guard let data = readData(account: headersAccount(for: profileID)),
+              let decoded = try? JSONDecoder().decode([CodaAICustomHeader].self, from: data) else {
+            return []
+        }
+        return decoded
+    }
+
+    static func saveHeaders(_ headers: [CodaAICustomHeader], for profileID: UUID) {
+        let clean = CodaAIConfig.sanitizedCustomHeaders(headers).map {
+            CodaAICustomHeader(name: $0.name, value: $0.value)
+        }
+        guard !clean.isEmpty, let data = try? JSONEncoder().encode(clean) else {
+            clearHeaders(for: profileID)
+            return
+        }
+        writeData(data, account: headersAccount(for: profileID))
+    }
+
+    static func clearHeaders(for profileID: UUID) {
+        deleteData(account: headersAccount(for: profileID))
+    }
+
+    static func clearAllCredentials(for profileID: UUID) {
+        clearAPIKey(for: profileID)
+        clearHeaders(for: profileID)
+    }
+
+    // Legacy single-key helpers (kept for migration from 0.1.34)
+    static func load() -> String? {
+        guard let data = readData(account: legacyAccount),
+              let text = String(data: data, encoding: .utf8),
+              !text.isEmpty else { return nil }
+        return text
+    }
+
+    static func save(_ raw: String) {
+        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        writeData(clean.isEmpty ? nil : Data(clean.utf8), account: legacyAccount)
+    }
+
+    static func clear() {
+        deleteData(account: legacyAccount)
+    }
+
+    #if DEBUG
+    static func resetTestMemoryStore() {
+        if CodaIdentity.isRunningUnderUnitTests {
+            testMemoryStore.removeAll()
+        }
+    }
+    #endif
 }
 
 // MARK: - Navigable Action Targets (Aligned with v1.7.4 + 0.1.33/0.1.35 Routes)
@@ -294,9 +553,34 @@ struct CodaAIChatMessage: Identifiable, Equatable, Sendable {
 }
 
 struct ResolvedAIConnection: Equatable, Sendable {
+    let profileID: UUID?
+    let profileName: String
+    let baseURLs: [String]
     let endpointURL: String
+    let apiProtocol: CodaAIAPIProtocol
     let apiKey: String
+    let customHeaders: [CodaAICustomHeader]
     let model: String
+
+    init(
+        profileID: UUID? = nil,
+        profileName: String = "自定义地址",
+        baseURLs: [String] = [],
+        endpointURL: String,
+        apiProtocol: CodaAIAPIProtocol = .auto,
+        apiKey: String,
+        customHeaders: [CodaAICustomHeader] = [],
+        model: String
+    ) {
+        self.profileID = profileID
+        self.profileName = profileName
+        self.baseURLs = baseURLs.isEmpty ? [CodaAIConfig.normalizeBaseURL(endpointURL)] : baseURLs
+        self.endpointURL = endpointURL
+        self.apiProtocol = apiProtocol
+        self.apiKey = apiKey
+        self.customHeaders = customHeaders
+        self.model = model
+    }
 }
 
 enum CodaAIConnectionState: Equatable, Sendable {
@@ -319,15 +603,15 @@ enum CodaAIConnectionState: Equatable, Sendable {
     var shortStatusText: String {
         switch self {
         case .offlineOnly:
-            return "离线知识库秒答（可切 Apple 端侧或点 ⚙️ 填自己的 API Key）"
+            return "离线知识库秒答（可切 Apple 端侧或添加自定义地址）"
         case .missingAPIKey:
-            return "尚未填写 API Key，已拦截外部请求（点 ⚙️ 补全）"
+            return "尚未填写 API 密钥（点 ⚙️ 编辑配置）"
         case .missingBaseURL:
-            return "尚未填写有效 HTTPS 接口地址，已拦截外部请求（点 ⚙️ 补全）"
+            return "尚未填写有效 HTTPS 服务地址，已拦截外部请求（点 ⚙️ 添加）"
         case .missingModel:
-            return "尚未填写模型名，已拦截外部请求（点 ⚙️ 补全）"
+            return "尚未填写模型 ID，已拦截外部请求（点 ⚙️ 补全或拉取）"
         case .ready(let conn):
-            return "自定义 API 在线模式（\(conn.model)）"
+            return "\(conn.profileName) · \(conn.model)"
         }
     }
 
@@ -338,16 +622,39 @@ enum CodaAIConnectionState: Equatable, Sendable {
         case .missingAPIKey:
             return "未填写 API Key，已拦截在线请求并切换离线知识库秒答（点右上角 ⚙️ 填入你自己的 API Key）："
         case .missingBaseURL:
-            return "未填写有效的 HTTPS 接口地址（本机调试支持 localhost/127.0.0.1），已拦截在线请求并切换离线知识库秒答："
+            return "未填写有效的 HTTPS 服务地址（本机调试支持 localhost/127.0.0.1），已拦截在线请求并切换离线知识库秒答："
         case .missingModel:
-            return "未填写模型名，已拦截在线请求并切换离线知识库秒答（点右上角 ⚙️ 补全模型名）："
+            return "未填写模型 ID，已拦截在线请求并切换离线知识库秒答（点右上角 ⚙️ 手动填写或拉取模型列表）："
         case .ready:
             return nil
         }
     }
 }
 
-// MARK: - Coda AI Assistant Service (Offline KB + Optional FoundationModels + Strict BYOK)
+enum CodaAIModelsError: LocalizedError, Sendable {
+    case invalidBaseURL
+    case httpStatus(Int)
+    case emptyList
+    case network(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidBaseURL:
+            return "请先填写有效的 HTTPS 地址（本机调试支持 localhost / 127.0.0.1）。"
+        case .httpStatus(let code):
+            if code == 401 || code == 403 {
+                return "鉴权失败（HTTP \(code)），请检查 API 密钥或自定义请求头。"
+            }
+            return "拉取模型失败（HTTP \(code)），仍可手动填写模型 ID。"
+        case .emptyList:
+            return "接口未返回可用模型列表，可手动填写模型 ID。"
+        case .network(let message):
+            return "连接失败：\(message)"
+        }
+    }
+}
+
+// MARK: - Coda AI Assistant Service (Offline KB + Optional FoundationModels + Multi-Profile Custom API)
 
 @MainActor
 final class CodaAIAssistantService: ObservableObject {
@@ -356,6 +663,8 @@ final class CodaAIAssistantService: ObservableObject {
     private enum Keys {
         static let customBaseURL = "coda.ai.customBaseURL"
         static let customModel = "coda.ai.customModel"
+        static let customProfiles = "coda.ai.customProfiles"
+        static let activeProfileID = "coda.ai.activeProfileID"
         static let backendPreference = "coda.ai.backendPreference"
     }
 
@@ -414,7 +723,7 @@ final class CodaAIAssistantService: ObservableObject {
         CodaAIKnowledgeItem(
             id: "local-sync",
             title: "本地同步与免重登迁移",
-            answer: "打开「设置 → 账号与音乐库 → 本地同步与备份」，点「导出到本地文件夹」或导出单个备份文件（.codabackup），再在新装 App 里导入即可恢复账号登录、设置、歌单与听歌记录。请注意：你自填的 AI API Key 仅存放在本机系统钥匙串中，绝不会随备份导出。",
+            answer: "打开「设置 → 账号与音乐库 → 本地同步与备份」，点「导出到本地文件夹」或导出单个备份文件（.codabackup），再在新装 App 里导入即可恢复账号登录、设置、歌单与听歌记录。请注意：你自填的 AI API 密钥与自定义请求头仅存放在本机系统钥匙串中，绝不会随备份导出。",
             keywords: ["本地同步", "icloud", "同步", "备份", "导入", "导出", "换机", "重装", "免登录", "livecontainer", "转移数据", "迁移"],
             actions: [.openLocalSync]
         ),
@@ -483,9 +792,9 @@ final class CodaAIAssistantService: ObservableObject {
         ),
         CodaAIKnowledgeItem(
             id: "ai-byok",
-            title: "Coda AI 助手（离线秒答 / Apple 端侧 / 自填 API Key）",
-            answer: "本版本支持三种可选问答后端：① 纯离线知识库秒答；② Apple Intelligence 端侧模型（仅检测和调用系统 FoundationModels 的 SystemLanguageModel.default，不调用系统内置 ChatGPT 扩展；国行等地区限制可能返回暂不可用，届时自动降级到已配置的 BYOK 或离线秒答）；③ 自填 API Key（BYOK，仅存本机系统钥匙串、不随备份导出，不内嵌任何个人 Key 或默认代理）。此外可在「设置 → 存储与系统 → 在推荐页显示 AI 入口」（默认关闭）或助手 ⚙️ 设置内开启推荐页快捷入口。",
-            keywords: ["ai", "ai 入口", "ai入口", "ai 开关", "ai开关", "推荐页 ai", "推荐页ai", "apple intelligence", "foundationmodels", "端侧", "端侧模型", "ai可用性", "byok", "api key", "apikey", "钥匙串", "key", "接口", "模型", "离线", "隐私", "免费次数"],
+            title: "Coda AI 助手（离线秒答 / Apple 端侧 / 自定义 API）",
+            answer: "本版本支持三种可选问答后端：① 纯离线知识库秒答；② Apple Intelligence 端侧模型（仅检测和调用系统 FoundationModels 的 SystemLanguageModel.default，不调用系统内置 ChatGPT 扩展；国行等地区限制可能返回暂不可用，届时自动降级到自定义 API 或离线秒答）；③ 自定义 API 地址（支持多套配置、主备地址、自动/Responses/Chat 协议、/models 模型拉取搜索勾选、可选密钥与多条自定义请求头，全部敏感值仅存本机系统钥匙串且不附加任何预设客户端标识）。可在「设置 → 存储与系统 → 在推荐页显示 AI 入口」（默认关闭）开启推荐页入口。",
+            keywords: ["ai", "ai 入口", "ai入口", "ai 开关", "ai开关", "推荐页 ai", "推荐页ai", "apple intelligence", "foundationmodels", "端侧", "端侧模型", "ai可用性", "byok", "api key", "apikey", "钥匙串", "key", "接口", "模型", "离线", "隐私", "免费次数", "自定义地址", "备用地址", "请求头"],
             actions: []
         ),
         CodaAIKnowledgeItem(
@@ -510,9 +819,8 @@ final class CodaAIAssistantService: ObservableObject {
     @Published var messages: [CodaAIChatMessage] = []
     @Published var isAsking = false
     @Published var activeStatusText: String = "正在思考…"
-    @Published var customBaseURL: String = ""
-    @Published var customModel: String = ""
-    @Published var hasCustomAPIKey: Bool = false
+    @Published var customProfiles: [CodaCustomAPIProfile] = []
+    @Published var activeProfileID: UUID?
     @Published var backendPreference: CodaAIBackendPreference = .offlineOnly {
         didSet {
             defaults.set(backendPreference.rawValue, forKey: Keys.backendPreference)
@@ -525,11 +833,50 @@ final class CodaAIAssistantService: ObservableObject {
 
     private let defaults: UserDefaults
 
+    /// Ephemeral session with zero automatic additional headers so test calls never leak extra client identifiers.
+    private static let neutralSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpAdditionalHeaders = [:]
+        config.httpCookieAcceptPolicy = .never
+        config.httpShouldSetCookies = false
+        config.urlCache = nil
+        return URLSession(configuration: config)
+    }()
+
+    var activeProfile: CodaCustomAPIProfile? {
+        if let activeProfileID, let match = customProfiles.first(where: { $0.id == activeProfileID }) {
+            return match
+        }
+        return customProfiles.first
+    }
+
+    var customBaseURL: String { activeProfile?.baseURL ?? "" }
+    var customModel: String { activeProfile?.model ?? "" }
+    var hasCustomAPIKey: Bool {
+        guard let id = activeProfile?.id else { return false }
+        return CodaAIKeychainStore.loadAPIKey(for: id) != nil
+    }
+
     private init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        self.customBaseURL = defaults.string(forKey: Keys.customBaseURL) ?? ""
-        self.customModel = defaults.string(forKey: Keys.customModel) ?? ""
-        self.hasCustomAPIKey = CodaAIKeychainStore.load() != nil
+        if let data = defaults.data(forKey: Keys.customProfiles),
+           let decoded = try? JSONDecoder().decode([CodaCustomAPIProfile].self, from: data) {
+            self.customProfiles = decoded
+        } else {
+            self.customProfiles = []
+        }
+
+        if let rawID = defaults.string(forKey: Keys.activeProfileID),
+           let uuid = UUID(uuidString: rawID),
+           self.customProfiles.contains(where: { $0.id == uuid }) {
+            self.activeProfileID = uuid
+        } else {
+            self.activeProfileID = self.customProfiles.first?.id
+        }
+
+        // Smooth one-time migration from 0.1.34 single-endpoint fields
+        migrateLegacyConfigIfNeeded()
+
         if let rawPref = defaults.string(forKey: Keys.backendPreference),
            let pref = CodaAIBackendPreference(rawValue: rawPref) {
             self.backendPreference = pref
@@ -537,6 +884,189 @@ final class CodaAIAssistantService: ObservableObject {
             self.backendPreference = .offlineOnly
         }
         self.appleAvailability = Self.checkAppleIntelligenceAvailability()
+    }
+
+    private func migrateLegacyConfigIfNeeded() {
+        guard customProfiles.isEmpty else { return }
+        let legacyBase = (defaults.string(forKey: Keys.customBaseURL) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let legacyModel = (defaults.string(forKey: Keys.customModel) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let legacyKey = CodaAIKeychainStore.load()
+        guard !legacyBase.isEmpty || !legacyModel.isEmpty || (legacyKey != nil) else { return }
+
+        let migrated = CodaCustomAPIProfile(
+            name: "",
+            baseURL: legacyBase,
+            fallbackBaseURLs: [],
+            apiProtocol: .auto,
+            model: legacyModel,
+            savedModels: legacyModel.isEmpty ? [] : [legacyModel]
+        )
+        if let legacyKey, !legacyKey.isEmpty {
+            CodaAIKeychainStore.saveAPIKey(legacyKey, for: migrated.id)
+        }
+        customProfiles = [migrated]
+        activeProfileID = migrated.id
+        persistProfiles()
+        defaults.removeObject(forKey: Keys.customBaseURL)
+        defaults.removeObject(forKey: Keys.customModel)
+        CodaAIKeychainStore.clear()
+    }
+
+    private func persistProfiles() {
+        if let data = try? JSONEncoder().encode(customProfiles) {
+            defaults.set(data, forKey: Keys.customProfiles)
+        } else {
+            defaults.removeObject(forKey: Keys.customProfiles)
+        }
+        if let activeProfileID {
+            defaults.set(activeProfileID.uuidString, forKey: Keys.activeProfileID)
+        } else {
+            defaults.removeObject(forKey: Keys.activeProfileID)
+        }
+    }
+
+    // MARK: - Profile Management
+
+    @discardableResult
+    func upsertProfile(
+        _ profile: CodaCustomAPIProfile,
+        apiKeyDraft: String,
+        clearExistingAPIKey: Bool = false,
+        customHeaders: [CodaAICustomHeader],
+        makeActive: Bool = true
+    ) -> CodaCustomAPIProfile {
+        let normalizedBase = CodaAIConfig.normalizeBaseURL(profile.baseURL)
+        let normalizedFallbacks = profile.fallbackBaseURLs
+            .map { CodaAIConfig.normalizeBaseURL($0) }
+            .filter { !$0.isEmpty }
+        let cleanModel = profile.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        var cleanSaved = profile.savedModels
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if !cleanModel.isEmpty && !cleanSaved.contains(cleanModel) {
+            cleanSaved.insert(cleanModel, at: 0)
+        }
+        let cleanProfile = CodaCustomAPIProfile(
+            id: profile.id,
+            name: profile.name.trimmingCharacters(in: .whitespacesAndNewlines),
+            baseURL: normalizedBase,
+            fallbackBaseURLs: normalizedFallbacks,
+            apiProtocol: profile.apiProtocol,
+            model: cleanModel,
+            savedModels: Array(NSOrderedSet(array: cleanSaved)) as? [String] ?? cleanSaved
+        )
+
+        if let idx = customProfiles.firstIndex(where: { $0.id == cleanProfile.id }) {
+            customProfiles[idx] = cleanProfile
+        } else {
+            customProfiles.append(cleanProfile)
+        }
+
+        let trimmedKey = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clearExistingAPIKey {
+            CodaAIKeychainStore.clearAPIKey(for: cleanProfile.id)
+        } else if !trimmedKey.isEmpty {
+            CodaAIKeychainStore.saveAPIKey(trimmedKey, for: cleanProfile.id)
+        }
+
+        CodaAIKeychainStore.saveHeaders(customHeaders, for: cleanProfile.id)
+
+        if makeActive || activeProfileID == nil {
+            activeProfileID = cleanProfile.id
+        }
+        persistProfiles()
+
+        if !cleanProfile.orderedBaseURLs.isEmpty && !cleanProfile.model.isEmpty && backendPreference == .offlineOnly {
+            backendPreference = .customBYOK
+        }
+        return cleanProfile
+    }
+
+    func selectProfile(_ id: UUID) {
+        guard customProfiles.contains(where: { $0.id == id }) else { return }
+        activeProfileID = id
+        persistProfiles()
+        if backendPreference != .customBYOK {
+            backendPreference = .customBYOK
+        }
+    }
+
+    func updateActiveProfileModel(_ model: String) {
+        let clean = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty,
+              let id = activeProfile?.id,
+              let idx = customProfiles.firstIndex(where: { $0.id == id }) else { return }
+        customProfiles[idx].model = clean
+        if !customProfiles[idx].savedModels.contains(clean) {
+            customProfiles[idx].savedModels.insert(clean, at: 0)
+        }
+        persistProfiles()
+    }
+
+    func deleteProfile(_ id: UUID) {
+        customProfiles.removeAll { $0.id == id }
+        CodaAIKeychainStore.clearAllCredentials(for: id)
+        if activeProfileID == id {
+            activeProfileID = customProfiles.first?.id
+        }
+        persistProfiles()
+        if customProfiles.isEmpty && backendPreference == .customBYOK {
+            backendPreference = .offlineOnly
+        }
+    }
+
+    func clearAllCustomProfiles() {
+        for profile in customProfiles {
+            CodaAIKeychainStore.clearAllCredentials(for: profile.id)
+        }
+        customProfiles.removeAll()
+        activeProfileID = nil
+        persistProfiles()
+        if backendPreference == .customBYOK {
+            backendPreference = .offlineOnly
+        }
+    }
+
+    func apiKeyExists(for profileID: UUID) -> Bool {
+        CodaAIKeychainStore.loadAPIKey(for: profileID) != nil
+    }
+
+    func customHeaderCount(for profileID: UUID) -> Int {
+        CodaAIKeychainStore.loadHeaders(for: profileID).count
+    }
+
+    func loadAPIKey(for profileID: UUID) -> String? {
+        CodaAIKeychainStore.loadAPIKey(for: profileID)
+    }
+
+    func loadHeaders(for profileID: UUID) -> [CodaAICustomHeader] {
+        CodaAIKeychainStore.loadHeaders(for: profileID)
+    }
+
+    // Legacy single-profile convenience wrappers
+    @discardableResult
+    func saveCustomConfig(baseURL: String, apiKey: String, model: String) -> CodaAIConnectionState {
+        let existingID = activeProfile?.id ?? UUID()
+        let profile = CodaCustomAPIProfile(
+            id: existingID,
+            name: activeProfile?.name ?? "",
+            baseURL: baseURL,
+            fallbackBaseURLs: activeProfile?.fallbackBaseURLs ?? [],
+            apiProtocol: activeProfile?.apiProtocol ?? .auto,
+            model: model,
+            savedModels: activeProfile?.savedModels ?? []
+        )
+        upsertProfile(
+            profile,
+            apiKeyDraft: apiKey,
+            customHeaders: CodaAIKeychainStore.loadHeaders(for: existingID),
+            makeActive: true
+        )
+        return connectionState
+    }
+
+    func clearCustomConfig() {
+        clearAllCustomProfiles()
     }
 
     // MARK: - Live Apple Intelligence Availability Check
@@ -574,8 +1104,9 @@ final class CodaAIAssistantService: ObservableObject {
         return latest
     }
 
-    // MARK: - Execution Plan & Strict BYOK Connection Resolution
+    // MARK: - Execution Plan & Connection Resolution
 
+    /// Legacy validator kept for compatibility with callers expecting strict key validation.
     nonisolated static func resolveConnectionState(
         customBaseURL: String,
         customAPIKey: String?,
@@ -598,7 +1129,50 @@ final class CodaAIAssistantService: ObservableObject {
         guard !trimmedModel.isEmpty else {
             return .missingModel
         }
-        return .ready(ResolvedAIConnection(endpointURL: normalizedURL, apiKey: trimmedKey, model: trimmedModel))
+        return .ready(
+            ResolvedAIConnection(
+                endpointURL: normalizedURL,
+                apiKey: trimmedKey,
+                model: trimmedModel
+            )
+        )
+    }
+
+    /// Resolves a `CodaCustomAPIProfile` (API key is optional for local/testing gateways).
+    nonisolated static func resolveConnectionState(
+        profile: CodaCustomAPIProfile?,
+        apiKey: String?,
+        customHeaders: [CodaAICustomHeader]
+    ) -> CodaAIConnectionState {
+        guard let profile else { return .offlineOnly }
+        let validBases = profile.orderedBaseURLs
+        let trimmedModel = profile.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        if profile.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && trimmedModel.isEmpty {
+            return .offlineOnly
+        }
+        guard let primary = validBases.first else {
+            return .missingBaseURL
+        }
+        guard !trimmedModel.isEmpty else {
+            return .missingModel
+        }
+        let sanitizedHeaders = CodaAIConfig.sanitizedCustomHeaders(customHeaders).map {
+            CodaAICustomHeader(name: $0.name, value: $0.value)
+        }
+        let cleanKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let firstProto = profile.apiProtocol.attemptSequence.first ?? .responses
+        return .ready(
+            ResolvedAIConnection(
+                profileID: profile.id,
+                profileName: profile.displayName,
+                baseURLs: validBases,
+                endpointURL: CodaAIConfig.endpointURL(for: primary, path: firstProto.endpointPath),
+                apiProtocol: profile.apiProtocol,
+                apiKey: cleanKey,
+                customHeaders: sanitizedHeaders,
+                model: trimmedModel
+            )
+        )
     }
 
     nonisolated static func resolveExecutionPlan(
@@ -616,7 +1190,7 @@ final class CodaAIAssistantService: ObservableObject {
             if let conn = byokState.readyConnection {
                 return .customBYOK(
                     conn,
-                    fallbackNotice: "\(appleAvailability.statusMessage) 已自动切换至你配置的 BYOK 接口回答："
+                    fallbackNotice: "\(appleAvailability.statusMessage) 已自动切换至你配置的自定义 API 回答："
                 )
             }
             return .offlineOnly(
@@ -627,16 +1201,17 @@ final class CodaAIAssistantService: ObservableObject {
                 return .customBYOK(conn, fallbackNotice: nil)
             }
             let notice = byokState.offlineNoticePrefix
-                ?? "尚未填写完整的自定义 API 配置（HTTPS 地址 / API Key / 模型名），已拦截在线请求并切换离线知识库秒答："
+                ?? "尚未填写完整的自定义 API 配置（有效服务地址与模型 ID），已拦截在线请求并切换离线知识库秒答："
             return .offlineOnly(noticePrefix: notice)
         }
     }
 
     var connectionState: CodaAIConnectionState {
-        Self.resolveConnectionState(
-            customBaseURL: customBaseURL,
-            customAPIKey: CodaAIKeychainStore.load(),
-            customModel: customModel
+        guard let profile = activeProfile else { return .offlineOnly }
+        return Self.resolveConnectionState(
+            profile: profile,
+            apiKey: CodaAIKeychainStore.loadAPIKey(for: profile.id),
+            customHeaders: CodaAIKeychainStore.loadHeaders(for: profile.id)
         )
     }
 
@@ -649,7 +1224,7 @@ final class CodaAIAssistantService: ObservableObject {
                 return "Apple 端侧模型已就绪"
             }
             if connectionState.canCallRemote {
-                return "端侧\(appleAvailability.badgeText) · 自动回退 BYOK"
+                return "端侧\(appleAvailability.badgeText) · 自动回退自定义 API"
             }
             return "端侧\(appleAvailability.badgeText) · 自动回退离线"
         case .customBYOK:
@@ -663,42 +1238,207 @@ final class CodaAIAssistantService: ObservableObject {
             return "离线秒答"
         case .appleIntelligence:
             if appleAvailability.isAvailable { return "端侧AI" }
-            return connectionState.canCallRemote ? "端侧→BYOK" : "端侧(降级)"
+            return connectionState.canCallRemote ? "端侧→API" : "端侧(降级)"
         case .customBYOK:
-            return connectionState.canCallRemote ? "BYOK" : "离线秒答"
+            return connectionState.canCallRemote ? "自定义API" : "离线秒答"
         }
     }
 
-    @discardableResult
-    func saveCustomConfig(baseURL: String, apiKey: String, model: String) -> CodaAIConnectionState {
-        let cleanBase = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        defaults.set(cleanBase, forKey: Keys.customBaseURL)
-        defaults.set(cleanModel, forKey: Keys.customModel)
-        customBaseURL = cleanBase
-        customModel = cleanModel
+    // MARK: - Neutral Request Builders (Zero Preset Client Headers)
+
+    /// Builds a `GET /models` request with ONLY user-supplied optional Authorization and dual-non-empty custom headers.
+    nonisolated static func buildModelsRequest(
+        baseURL: String,
+        apiKey: String?,
+        customHeaders: [CodaAICustomHeader]
+    ) -> URLRequest? {
+        guard CodaAIConfig.isValidRemoteEndpoint(baseURL) else { return nil }
+        let urlString = CodaAIConfig.endpointURL(for: baseURL, path: "/models")
+        guard let url = URL(string: urlString) else { return nil }
+        var req = URLRequest(url: url, timeoutInterval: CodaAIConfig.modelsTimeout)
+        req.httpMethod = "GET"
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        applyUserAuthAndHeaders(to: &req, apiKey: apiKey, customHeaders: customHeaders)
+        return req
+    }
+
+    /// Builds a chat request for either Responses API or Chat Completions.
+    /// Zero preset User-Agent or client-identifying headers are attached.
+    nonisolated static func buildChatRequest(
+        baseURL: String,
+        apiProtocol: CodaAIAPIProtocol,
+        apiKey: String?,
+        customHeaders: [CodaAICustomHeader],
+        model: String,
+        question: String,
+        context: String,
+        platformName: String
+    ) -> URLRequest? {
+        guard CodaAIConfig.isValidRemoteEndpoint(baseURL) else { return nil }
+        let effectiveProto: CodaAIAPIProtocol = (apiProtocol == .chatCompletions) ? .chatCompletions : .responses
+        let urlString = CodaAIConfig.endpointURL(for: baseURL, path: effectiveProto.endpointPath)
+        guard let url = URL(string: urlString) else { return nil }
+
+        var req = URLRequest(url: url, timeoutInterval: CodaAIConfig.requestTimeout)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        applyUserAuthAndHeaders(to: &req, apiKey: apiKey, customHeaders: customHeaders)
+
+        let userPrompt = "客户端平台：\(platformName)\n内置知识参考：\n\(context)\n\n用户问题：\(question)"
+        let payload: [String: Any]
+        if effectiveProto == .responses {
+            payload = [
+                "model": model,
+                "instructions": Self.systemPrompt,
+                "input": userPrompt,
+                "max_output_tokens": CodaAIConfig.maxOutputTokens,
+            ]
+        } else {
+            payload = [
+                "model": model,
+                "temperature": 0.3,
+                "max_tokens": CodaAIConfig.maxOutputTokens,
+                "messages": [
+                    ["role": "system", "content": Self.systemPrompt],
+                    ["role": "user", "content": userPrompt],
+                ],
+            ]
+        }
+        req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        return req
+    }
+
+    nonisolated private static func applyUserAuthAndHeaders(
+        to request: inout URLRequest,
+        apiKey: String?,
+        customHeaders: [CodaAICustomHeader]
+    ) {
+        let cleanKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !cleanKey.isEmpty {
-            CodaAIKeychainStore.save(cleanKey)
+            request.setValue("Bearer \(cleanKey)", forHTTPHeaderField: "Authorization")
         }
-        hasCustomAPIKey = CodaAIKeychainStore.load() != nil
-        let state = connectionState
-        if case .ready = state, backendPreference == .offlineOnly {
-            backendPreference = .customBYOK
+        for header in CodaAIConfig.sanitizedCustomHeaders(customHeaders) {
+            request.setValue(header.value, forHTTPHeaderField: header.name)
         }
-        return state
     }
 
-    func clearCustomConfig() {
-        defaults.removeObject(forKey: Keys.customBaseURL)
-        defaults.removeObject(forKey: Keys.customModel)
-        CodaAIKeychainStore.clear()
-        customBaseURL = ""
-        customModel = ""
-        hasCustomAPIKey = false
-        if backendPreference == .customBYOK {
-            backendPreference = .offlineOnly
+    nonisolated static func shouldFallbackToChatCompletions(statusCode: Int) -> Bool {
+        [400, 404, 405, 422, 501].contains(statusCode)
+    }
+
+    nonisolated static func shouldTryNextBaseURL(statusCode: Int) -> Bool {
+        statusCode != 401 && statusCode != 403
+    }
+
+    nonisolated static func parseDiscoveredModels(from data: Data) -> [String] {
+        guard let root = try? JSONSerialization.jsonObject(with: data) else { return [] }
+        var ids: [String] = []
+        if let dict = root as? [String: Any] {
+            if let dataArr = dict["data"] as? [[String: Any]] {
+                for item in dataArr {
+                    if let id = item["id"] as? String { ids.append(id) }
+                }
+            } else if let modelsArr = dict["models"] as? [[String: Any]] {
+                for item in modelsArr {
+                    if let id = (item["id"] as? String) ?? (item["name"] as? String) {
+                        ids.append(id)
+                    }
+                }
+            } else if let stringArr = dict["models"] as? [String] {
+                ids.append(contentsOf: stringArr)
+            }
+        } else if let arr = root as? [[String: Any]] {
+            for item in arr {
+                if let id = item["id"] as? String { ids.append(id) }
+            }
         }
+        var seen = Set<String>()
+        return ids
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    nonisolated static func parseResponseText(from data: Data, apiProtocol: CodaAIAPIProtocol) -> String? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        if apiProtocol != .chatCompletions {
+            if let direct = json["output_text"] as? String, !direct.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return direct.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if let outputs = json["output"] as? [[String: Any]] {
+                var parts: [String] = []
+                for item in outputs {
+                    if let contents = item["content"] as? [[String: Any]] {
+                        for block in contents {
+                            if let text = block["text"] as? String, !text.isEmpty {
+                                parts.append(text)
+                            }
+                        }
+                    } else if let text = item["text"] as? String, !text.isEmpty {
+                        parts.append(text)
+                    }
+                }
+                let joined = parts.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !joined.isEmpty { return joined }
+            }
+            if apiProtocol == .responses { return nil }
+        }
+
+        if let choices = json["choices"] as? [[String: Any]],
+           let msg = choices.first?["message"] as? [String: Any] {
+            if let text = msg["content"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return text.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if let blocks = msg["content"] as? [[String: Any]] {
+                let joined = blocks.compactMap { $0["text"] as? String }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !joined.isEmpty { return joined }
+            }
+        }
+        return nil
+    }
+
+    // MARK: - Live /models Discovery
+
+    static func fetchModels(
+        baseURL: String,
+        fallbackBaseURLs: [String] = [],
+        apiKey: String?,
+        customHeaders: [CodaAICustomHeader]
+    ) async throws -> [String] {
+        let bases = CodaAIConfig.orderedValidBaseURLs(primary: baseURL, fallbacks: fallbackBaseURLs)
+        guard !bases.isEmpty else { throw CodaAIModelsError.invalidBaseURL }
+
+        var lastError: CodaAIModelsError = .invalidBaseURL
+        for base in bases {
+            guard let req = buildModelsRequest(baseURL: base, apiKey: apiKey, customHeaders: customHeaders) else {
+                continue
+            }
+            do {
+                let (data, response) = try await neutralSession.data(for: req)
+                guard let http = response as? HTTPURLResponse else {
+                    lastError = .network("响应格式无效")
+                    continue
+                }
+                guard (200...299).contains(http.statusCode) else {
+                    lastError = .httpStatus(http.statusCode)
+                    if !shouldTryNextBaseURL(statusCode: http.statusCode) {
+                        throw lastError
+                    }
+                    continue
+                }
+                let models = parseDiscoveredModels(from: data)
+                guard !models.isEmpty else {
+                    lastError = .emptyList
+                    continue
+                }
+                return models
+            } catch let err as CodaAIModelsError {
+                throw err
+            } catch {
+                lastError = .network(error.localizedDescription)
+            }
+        }
+        throw lastError
     }
 
     // MARK: - Pure Knowledge Search & Action Tag Parser
@@ -764,7 +1504,7 @@ final class CodaAIAssistantService: ObservableObject {
                 actions: Array(Set(actions)).sorted { $0.rawValue < $1.rawValue }
             )
         }
-        let body = "我主要解答本 App 的功能开关、设置位置与故障排查问题。你可以试试问「自动隐藏 0 首空歌单」「灵动岛进度圈」「底栏样式」「Apple Intelligence 端侧」「检查更新」「本地同步」；如需自由对话问答，可切换 Apple 端侧或点右上角 ⚙️ 填入你自己的 API Key。"
+        let body = "我主要解答本 App 的功能开关、设置位置与故障排查问题。你可以试试问「自动隐藏 0 首空歌单」「灵动岛进度圈」「底栏样式」「Apple Intelligence 端侧」「检查更新」「本地同步」；如需自由对话问答，可切换 Apple 端侧或点右上角 ⚙️ 添加自定义 API 地址。"
         let finalText = noticePrefix.map { "\($0)\n\n\(body)" } ?? body
         return CodaAIChatMessage(
             isUser: false,
@@ -774,7 +1514,7 @@ final class CodaAIAssistantService: ObservableObject {
         )
     }
 
-    // MARK: - Ask Flow (Live Availability Check + Graceful Degradation)
+    // MARK: - Ask Flow (Live Availability Check + Fallback Base URLs + Auto Protocol)
 
     func clearHistory() {
         messages.removeAll()
@@ -786,7 +1526,6 @@ final class CodaAIAssistantService: ObservableObject {
 
         messages.append(CodaAIChatMessage(isUser: true, text: question, isOfflineFallback: false, actions: []))
 
-        // Always re-check SystemLanguageModel.default.availability live on each request.
         let latestAppleAvailability = refreshAppleIntelligenceAvailability()
         let byokState = connectionState
         let plan = Self.resolveExecutionPlan(
@@ -812,18 +1551,18 @@ final class CodaAIAssistantService: ObservableObject {
                 appendParsedAnswer(rawAnswer: rawAnswer, fallbackMatches: matches, prefix: "【Apple 端侧模型】")
             } catch {
                 if let conn = byokState.readyConnection {
-                    activeStatusText = "端侧调用失败，正在尝试你配置的 API…"
+                    activeStatusText = "端侧调用失败，正在尝试自定义 API…"
                     do {
                         let rawAnswer = try await requestRemoteAI(question: question, context: context, connection: conn)
                         appendParsedAnswer(
                             rawAnswer: rawAnswer,
                             fallbackMatches: matches,
-                            prefix: "Apple 端侧调用失败（\(error.localizedDescription)），已改用自填 API Key 回答："
+                            prefix: "Apple 端侧调用失败（\(error.localizedDescription)），已改用自定义 API 回答："
                         )
                     } catch let remoteError {
                         messages.append(Self.buildOfflineAnswer(
                             for: question,
-                            noticePrefix: "Apple 端侧调用失败（\(error.localizedDescription)），且自填 API 请求失败（\(remoteError.localizedDescription)），已切换离线知识库秒答："
+                            noticePrefix: "Apple 端侧调用失败（\(error.localizedDescription)），且自定义 API 请求失败（\(remoteError.localizedDescription)），已切换离线知识库秒答："
                         ))
                     }
                 } else {
@@ -836,7 +1575,7 @@ final class CodaAIAssistantService: ObservableObject {
 
         case .customBYOK(let conn, let fallbackNotice):
             isAsking = true
-            activeStatusText = fallbackNotice == nil ? "正在向你配置的 API 请求回答…" : "端侧暂不可用，正在向你配置的 API 请求回答…"
+            activeStatusText = fallbackNotice == nil ? "正在向 \(conn.profileName) 请求回答…" : "端侧暂不可用，正在向自定义 API 请求回答…"
             defer { isAsking = false }
             do {
                 let rawAnswer = try await requestRemoteAI(question: question, context: context, connection: conn)
@@ -880,42 +1619,73 @@ final class CodaAIAssistantService: ObservableObject {
         throw URLError(.unsupportedURL)
     }
 
+    /// Tries primary base URL then fallbacks in order; under `.auto`, tries Responses API then Chat Completions.
     private func requestRemoteAI(question: String, context: String, connection: ResolvedAIConnection) async throws -> String {
-        guard let url = URL(string: connection.endpointURL) else { throw URLError(.badURL) }
-        var req = URLRequest(url: url, timeoutInterval: 20)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(CodaAIConfig.userAgent, forHTTPHeaderField: "User-Agent")
-        req.setValue("Bearer \(connection.apiKey)", forHTTPHeaderField: "Authorization")
-
         #if os(iOS)
         let platformName = "iOS/iPadOS"
         #else
         let platformName = "macOS"
         #endif
 
-        let payload: [String: Any] = [
-            "model": connection.model,
-            "temperature": 0.3,
-            "max_tokens": CodaAIConfig.maxOutputTokens,
-            "messages": [
-                ["role": "system", "content": Self.systemPrompt],
-                ["role": "user", "content": "客户端平台：\(platformName)\n内置知识参考：\n\(context)\n\n用户问题：\(question)"],
-            ],
-        ]
+        let bases = connection.baseURLs.isEmpty ? [connection.endpointURL] : connection.baseURLs
+        let protocols = connection.apiProtocol.attemptSequence
+        var lastError: Error = URLError(.badURL)
 
-        req.httpBody = try JSONSerialization.data(withJSONObject: payload)
-        let (data, response) = try await URLSession.shared.data(for: req)
-        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-            throw URLError(.badServerResponse)
+        for (index, baseURL) in bases.enumerated() {
+            if index > 0 {
+                activeStatusText = "主地址不可用，正在尝试备用地址 \(index)…"
+            }
+            var stopAllBases = false
+            for proto in protocols {
+                guard let req = Self.buildChatRequest(
+                    baseURL: baseURL,
+                    apiProtocol: proto,
+                    apiKey: connection.apiKey,
+                    customHeaders: connection.customHeaders,
+                    model: connection.model,
+                    question: question,
+                    context: context,
+                    platformName: platformName
+                ) else {
+                    continue
+                }
+                do {
+                    let (data, response) = try await Self.neutralSession.data(for: req)
+                    guard let http = response as? HTTPURLResponse else {
+                        lastError = URLError(.badServerResponse)
+                        continue
+                    }
+                    if (200...299).contains(http.statusCode) {
+                        if let text = Self.parseResponseText(from: data, apiProtocol: proto) {
+                            return text
+                        }
+                        lastError = URLError(.cannotParseResponse)
+                        if connection.apiProtocol == .auto && proto == .responses {
+                            continue
+                        }
+                        break
+                    }
+                    lastError = NSError(
+                        domain: "CodaAIHTTP",
+                        code: http.statusCode,
+                        userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"]
+                    )
+                    if connection.apiProtocol == .auto && proto == .responses && Self.shouldFallbackToChatCompletions(statusCode: http.statusCode) {
+                        continue
+                    }
+                    if !Self.shouldTryNextBaseURL(statusCode: http.statusCode) {
+                        stopAllBases = true
+                    }
+                    break
+                } catch {
+                    lastError = error
+                    // On connection/timeout errors, move directly to the next fallback base URL.
+                    break
+                }
+            }
+            if stopAllBases { break }
         }
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let choices = json["choices"] as? [[String: Any]],
-              let msg = choices.first?["message"] as? [String: Any],
-              let content = msg["content"] as? String, !content.isEmpty else {
-            throw URLError(.cannotParseResponse)
-        }
-        return content
+        throw lastError
     }
 
     // MARK: - External Link Helpers

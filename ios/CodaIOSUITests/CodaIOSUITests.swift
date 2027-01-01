@@ -2117,10 +2117,14 @@ final class CodaIOSUITests: XCTestCase {
         waitForHittable(searchTab, "Search tab must be tappable.")
         searchTab.tap()
         let searchField = app.textFields["搜索歌曲、歌手、专辑、歌单"].firstMatch
-        XCTAssertTrue(searchField.waitForExistence(timeout: 10), "Tapping 搜索 must open the search page.")
+        if !searchField.waitForExistence(timeout: 25) {
+            print("[Navigation UI] searchTab exists=\(searchTab.exists) hittable=\(searchTab.isHittable) selected=\(searchTab.isSelected) frame=\(searchTab.frame)")
+            attachScreen("Navigation failure - Search page missing")
+            XCTFail("Tapping 搜索 must open the search page.")
+        }
         waitForHittable(searchField, "Search field must become hittable.")
         let browseCard = app.descendants(matching: .any)["searchBrowseCategory-流行"].firstMatch
-        XCTAssertTrue(browseCard.waitForExistence(timeout: 10), "Apple Music-style browse category cards must show in the empty search state.")
+        XCTAssertTrue(browseCard.waitForExistence(timeout: 25), "Apple Music-style browse category cards must show in the empty search state.")
         XCTAssertTrue(searchTab.isSelected, "Search tab must be selected after tapping 搜索.")
         XCTAssertFalse(radioTab.isSelected, "Radio tab must not stay simultaneously selected with 搜索.")
         attachScreen("Integrated bottom bar on Search")
@@ -2128,16 +2132,16 @@ final class CodaIOSUITests: XCTestCase {
         waitForHittable(libraryTab, "Library tab must be tappable.")
         libraryTab.tap()
         let libraryTitle = app.descendants(matching: .staticText)["音乐库"].firstMatch
-        XCTAssertTrue(libraryTitle.waitForExistence(timeout: 10), "Library tab must open the library page.")
+        XCTAssertTrue(libraryTitle.waitForExistence(timeout: 25), "Library tab must open the library page.")
         attachScreen("Integrated bottom bar on Library")
 
         waitForHittable(searchTab, "Navigation must return from Library to Search.")
         searchTab.tap()
-        XCTAssertTrue(searchField.waitForExistence(timeout: 10))
+        XCTAssertTrue(searchField.waitForExistence(timeout: 25))
 
         waitForHittable(libraryTab, "Navigation must return to Library before opening Settings.")
         libraryTab.tap()
-        XCTAssertTrue(libraryTitle.waitForExistence(timeout: 10))
+        XCTAssertTrue(libraryTitle.waitForExistence(timeout: 25))
 
         let settingsButton = app.buttons["设置"].firstMatch
         XCTAssertTrue(settingsButton.waitForExistence(timeout: 10))

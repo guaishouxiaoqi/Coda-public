@@ -365,6 +365,7 @@ final class CodaAIAssistantService: ObservableObject {
         "底栏样式怎么切换？",
         "Apple Intelligence 端侧怎么用？",
         "怎么检查更新？",
+        "自定义背景怎么开？",
     ]
 
     nonisolated static let knowledgeBase: [CodaAIKnowledgeItem] = [

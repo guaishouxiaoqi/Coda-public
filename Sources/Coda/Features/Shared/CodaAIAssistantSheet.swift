@@ -144,21 +144,58 @@ struct CodaAIAssistantSheet: View {
 
     private var floatingTopBar: some View {
         VStack(spacing: 6) {
-            HStack(alignment: .center, spacing: 10) {
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 40, height: 40)
-                        .modifier(GlassChromeModifier(shape: Circle(), tint: glassTintFill, strokeColors: glassStrokeColors, isDark: isDark))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("关闭")
-                .accessibilityIdentifier("aiSheetCloseButton")
+            ZStack {
+                HStack(alignment: .center) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 40, height: 40)
+                            .modifier(GlassChromeModifier(shape: Circle(), tint: glassTintFill, strokeColors: glassStrokeColors, isDark: isDark))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("关闭")
+                    .accessibilityIdentifier("aiSheetCloseButton")
 
-                Spacer(minLength: 4)
+                    Spacer(minLength: 0)
+
+                    HStack(spacing: 0) {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                service.clearHistory()
+                            }
+                        } label: {
+                            Image(systemName: "square.and.pencil")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .frame(width: 40, height: 40)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("新建对话")
+                        .accessibilityIdentifier("aiNewChatButton")
+
+                        Rectangle()
+                            .fill(isDark ? Color.white.opacity(0.16) : Color.black.opacity(0.10))
+                            .frame(width: 0.75, height: 18)
+
+                        Button {
+                            openSettingsSheet()
+                        } label: {
+                            Image(systemName: showSettingsSheet ? "gearshape.fill" : "gearshape")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .frame(width: 40, height: 40)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("自定义 AI API 与端侧状态")
+                        .accessibilityIdentifier("aiSettingsButton")
+                    }
+                    .modifier(GlassChromeModifier(shape: Capsule(), tint: glassTintFill, strokeColors: glassStrokeColors, isDark: isDark))
+                }
 
                 VStack(spacing: 2) {
                     ZStack {
@@ -188,43 +225,6 @@ struct CodaAIAssistantSheet: View {
                         .modifier(GlassChromeModifier(shape: Capsule(), tint: glassTintFill, strokeColors: glassStrokeColors, isDark: isDark))
                         .accessibilityIdentifier("aiAssistantTitle")
                 }
-
-                Spacer(minLength: 4)
-
-                HStack(spacing: 0) {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            service.clearHistory()
-                        }
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(.primary)
-                            .frame(width: 40, height: 40)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("新建对话")
-                    .accessibilityIdentifier("aiNewChatButton")
-
-                    Rectangle()
-                        .fill(isDark ? Color.white.opacity(0.16) : Color.black.opacity(0.10))
-                        .frame(width: 0.75, height: 18)
-
-                    Button {
-                        openSettingsSheet()
-                    } label: {
-                        Image(systemName: showSettingsSheet ? "gearshape.fill" : "gearshape")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(.primary)
-                            .frame(width: 40, height: 40)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("自定义 AI API 与端侧状态")
-                    .accessibilityIdentifier("aiSettingsButton")
-                }
-                .modifier(GlassChromeModifier(shape: Capsule(), tint: glassTintFill, strokeColors: glassStrokeColors, isDark: isDark))
             }
 
             Button {
@@ -363,6 +363,7 @@ struct CodaAIAssistantSheet: View {
         if question.contains("底栏") { return "rectangle.bottomhalf.inset.filled" }
         if question.contains("Apple") { return "cpu" }
         if question.contains("更新") { return "arrow.down.circle" }
+        if question.contains("背景") { return "photo" }
         return "sparkles"
     }
 

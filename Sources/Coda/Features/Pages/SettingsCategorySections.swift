@@ -620,6 +620,7 @@ private struct StorageSystemCategoryRows: View {
     @EnvironmentObject private var settings: SettingsManager
     @Environment(\.openDestination) private var openDestination
     @ObservedObject private var logStore = RunLogStore.shared
+    @ObservedObject private var aiAssistant = CodaAIAssistantService.shared
     @State private var defaultsRevision = 0
     #if os(macOS)
     @State private var isMigratingDownloadDir = false
@@ -700,6 +701,10 @@ private struct StorageSystemCategoryRows: View {
         }
 
         SettingsPageLink(page: .featureGuide, title: "使用说明与功能百科", systemImage: "book.fill")
+
+        settingsActionRow("Coda AI 助手", icon: "sparkles", trailing: aiAssistant.connectionState.canCallRemote ? "BYOK" : "离线秒答") {
+            aiAssistant.isSheetPresented = true
+        }
 
         SettingsPageLink(page: .sponsor, title: "赞助与定制", systemImage: "heart.fill") {
             Text("爱发电")

@@ -379,6 +379,7 @@ struct SettingsSearchItem: Identifiable {
             .init(id: "featureControlsOverview", title: "运行模式与扩展（功能开关 / 纯净原版）", subtitle: "存储与系统 › 运行模式与扩展", icon: "switch.2", category: .storageSystem, keywords: "功能开关 全部功能开关 新增扩展 恢复默认 清爽 纯净原版 运行模式", kind: .page(.subpage(.runtimeModeAndExtensions, focusID: "resetOptInExtensions"))),
             .init(id: "runLogPage", title: "运行日志", subtitle: "存储与系统", icon: "list.bullet.rectangle", category: .storageSystem, keywords: "运行日志 错误 排查 诊断", kind: .page(.runLog)),
             .init(id: "guidePage", title: "使用说明与功能百科", subtitle: "存储与系统", icon: "book.fill", category: .storageSystem, keywords: "使用说明 功能百科 教程 帮助 指南 手势", kind: .page(.featureGuide)),
+            .init(id: "aiAssistant", title: "Coda AI 助手", subtitle: "存储与系统 · 纯离线秒答 / 自填 API Key", icon: "sparkles", category: .storageSystem, keywords: "AI 助手 问答 离线 知识库 BYOK API Key apikey 钥匙串 客服", kind: .customAction({ CodaAIAssistantService.shared.isSheetPresented = true })),
             .init(id: "sponsorPage", title: "赞助与定制", subtitle: "存储与系统", icon: "heart.fill", category: .storageSystem, keywords: "赞助 定制 爱发电", kind: .page(.sponsor)),
             .init(id: "aboutPage", title: "关于 Coda", subtitle: "存储与系统", icon: "info.circle.fill", category: .storageSystem, keywords: "关于 版本 更新 开源 许可 反馈 GitHub", kind: .page(.about)),
         ]
@@ -536,6 +537,7 @@ enum SettingsTopic: String, CaseIterable {
     case power = "性能省电与运行模式 诊断 轻量 增强版 纯净原版 耗电 发热"
     case log = "运行日志 错误 排查"
     case guide = "使用说明与功能百科 教程 帮助 手势 指南"
+    case aiAssistant = "Coda AI 助手 问答 离线 知识库 BYOK API Key"
     case sponsor = "赞助与定制 赞助支持与专属定制 爱发电"
     case about = "关于 版本 更新 开源 许可 反馈 GitHub"
     #if os(macOS)
@@ -565,7 +567,7 @@ enum SettingsTopic: String, CaseIterable {
             Group(title: "听歌与播放", tint: Theme.accent, items: [.transition, .studio, .library, .listenTogether, .devices]),
             Group(title: "外观与视频", tint: .indigo, items: appearance),
             Group(title: "音源与数据", tint: Color(red: 0.05, green: 0.56, blue: 0.55), items: library + [.storage, .sync]),
-            Group(title: "系统与支持", tint: .secondary, items: system + [.log, .guide, .sponsor, .about])
+            Group(title: "系统与支持", tint: .secondary, items: system + [.log, .guide, .aiAssistant, .sponsor, .about])
         ]
         guard !search.isEmpty else { return groups }
         return groups.compactMap { group in

@@ -126,6 +126,7 @@ struct SettingsView: View {
     @StateObject private var accountsPresentation = MusicAccountsPresentation()
     @StateObject private var studioPresentation = StudioSettingsPresentation()
     @StateObject private var fileImporter = FilePicker()
+    @ObservedObject private var aiAssistant = CodaAIAssistantService.shared
     @EnvironmentObject private var settings: SettingsManager
     @Environment(\.openDestination) private var openDestination
     #if os(iOS)
@@ -213,6 +214,10 @@ struct SettingsView: View {
                 .environmentObject(AccountStore.shared)
         }
         #endif
+        .sheet(isPresented: $aiAssistant.isSheetPresented) {
+            CodaAIAssistantSheet()
+                .environment(\.openDestination, openDestination)
+        }
         // Leaving settings ends any reordering.
         .onDisappear { SettingsReordering.shared.target = nil }
     }

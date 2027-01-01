@@ -8,6 +8,7 @@ private final class SidebarChromeSettings: ObservableObject {
     @Published private(set) var socialDiscoveryEnabled: Bool
     @Published private(set) var collapsedLibraryProviders: Set<String>
     @Published private(set) var hiddenLibraryPlaylistIDs: Set<String>
+    @Published private(set) var hideEmptyLibraryPlaylists: Bool
 
     private init() {
         let s = SettingsManager.shared
@@ -15,10 +16,12 @@ private final class SidebarChromeSettings: ObservableObject {
         socialDiscoveryEnabled = s.socialDiscoveryEnabled
         collapsedLibraryProviders = s.collapsedLibraryProviders
         hiddenLibraryPlaylistIDs = s.hiddenLibraryPlaylistIDs
+        hideEmptyLibraryPlaylists = s.hideEmptyLibraryPlaylists
         s.$enhancedFeaturesEnabled.removeDuplicates().assign(to: &$enhancedFeaturesEnabled)
         s.$socialDiscoveryEnabled.removeDuplicates().assign(to: &$socialDiscoveryEnabled)
         s.$collapsedLibraryProviders.removeDuplicates().assign(to: &$collapsedLibraryProviders)
         s.$hiddenLibraryPlaylistIDs.removeDuplicates().assign(to: &$hiddenLibraryPlaylistIDs)
+        s.$hideEmptyLibraryPlaylists.removeDuplicates().assign(to: &$hideEmptyLibraryPlaylists)
     }
 
     func isLibraryProviderCollapsed(_ provider: MusicProvider) -> Bool {
@@ -27,6 +30,14 @@ private final class SidebarChromeSettings: ObservableObject {
 
     func isLibraryPlaylistHidden(provider: MusicProvider, id: Int) -> Bool {
         hiddenLibraryPlaylistIDs.contains("\(provider.rawValue):\(id)")
+    }
+
+    func shouldHideLibraryPlaylist(provider: MusicProvider, id: Int, trackCount: Int) -> Bool {
+        SettingsManager.shouldHideLibraryPlaylist(
+            isManuallyHidden: isLibraryPlaylistHidden(provider: provider, id: id),
+            hideEmpty: hideEmptyLibraryPlaylists,
+            trackCount: trackCount
+        )
     }
 
     func toggleLibraryProviderCollapsed(_ provider: MusicProvider) {
@@ -136,7 +147,7 @@ struct SidebarView: View {
     private func sidebarPlaylists(of provider: MusicProvider) -> [PlaylistEntry] {
         let likedID = provider == account.provider ? account.likedSongsPlaylist?.id : nil
         let ordered = playlistOrder.ordered(aggregateMode.orderedPlaylists(of: provider, likedID: likedID), for: provider)
-            .filter { !settings.isLibraryPlaylistHidden(provider: provider, id: $0.id) }
+            .filter { !settings.shouldHideLibraryPlaylist(provider: provider, id: $0.id, trackCount: $0.trackCount) }
         return ordered.map { PlaylistEntry(playlist: $0, provider: provider) }
     }
 

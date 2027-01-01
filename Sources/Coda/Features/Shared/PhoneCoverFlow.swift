@@ -728,7 +728,7 @@ struct CoverFlowOverlay: View {
         let all = mode.providers.flatMap { provider in
             let likedID = provider == account.provider ? account.likedSongsPlaylist?.id : nil
             return mode.orderedPlaylists(of: provider, likedID: likedID)
-                .filter { !settings.isLibraryPlaylistHidden(provider: provider, id: $0.id) }
+                .filter { !settings.shouldHideLibraryPlaylist(provider: provider, id: $0.id, trackCount: $0.trackCount) }
                 .map { LibraryPlaylistEntry(playlist: $0, provider: provider) }
         }
         func rank(_ entry: LibraryPlaylistEntry) -> Int {

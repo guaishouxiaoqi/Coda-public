@@ -47,6 +47,7 @@ struct CodaIdentityTests {
     }
 
     @Test func releaseCheckerComparesNumericDottedVersions() {
+        #expect(ReleaseChecker.isNewer("0.1.33", than: "0.1.32") == true)
         #expect(ReleaseChecker.isNewer("0.1.32", than: "0.1.31") == true)
         #expect(ReleaseChecker.isNewer("0.1.10", than: "0.1.9") == true)
         #expect(ReleaseChecker.isNewer("0.2", than: "0.1.28") == true)
@@ -63,6 +64,42 @@ struct CodaIdentityTests {
         #expect(IOSBottomBarStyle(rawValue: "appleMusicCollapsible") == nil)
         #expect(IOSBottomBarStyle(rawValue: "appleMusicIntegrated") == .appleMusicIntegrated)
     }
+
+    @Test func hideEmptyLibraryPlaylistsPolicyFiltersOnlyZeroTrackPlaylistsWhenEnabled() {
+        // Disabled: only manually hidden playlists are hidden.
+        #expect(SettingsManager.shouldHideLibraryPlaylist(isManuallyHidden: false, hideEmpty: false, trackCount: 0) == false)
+        #expect(SettingsManager.shouldHideLibraryPlaylist(isManuallyHidden: false, hideEmpty: false, trackCount: 12) == false)
+        #expect(SettingsManager.shouldHideLibraryPlaylist(isManuallyHidden: true, hideEmpty: false, trackCount: 12) == true)
+
+        // Enabled: zero-track playlists are hidden automatically without touching non-empty ones.
+        #expect(SettingsManager.shouldHideLibraryPlaylist(isManuallyHidden: false, hideEmpty: true, trackCount: 0) == true)
+        #expect(SettingsManager.shouldHideLibraryPlaylist(isManuallyHidden: false, hideEmpty: true, trackCount: 1) == false)
+        #expect(SettingsManager.shouldHideLibraryPlaylist(isManuallyHidden: true, hideEmpty: true, trackCount: 8) == true)
+        #expect(SettingsManager.shouldHideLibraryPlaylist(isManuallyHidden: true, hideEmpty: true, trackCount: 0) == true)
+    }
+
+    @MainActor @Test func hideEmptyLibraryPlaylistsSettingDoesNotAffectManualHiddenIDs() {
+        let s = SettingsManager.shared
+        let prevHideEmpty = s.hideEmptyLibraryPlaylists
+        let prevHiddenIDs = s.hiddenLibraryPlaylistIDs
+        defer {
+            s.hideEmptyLibraryPlaylists = prevHideEmpty
+            s.hiddenLibraryPlaylistIDs = prevHiddenIDs
+        }
+        s.hiddenLibraryPlaylistIDs = ["netease:100"]
+        s.hideEmptyLibraryPlaylists = false
+        #expect(s.shouldHideLibraryPlaylist(provider: .netease, id: 100, trackCount: 5) == true)
+        #expect(s.shouldHideLibraryPlaylist(provider: .netease, id: 200, trackCount: 0) == false)
+        #expect(s.shouldHideLibraryPlaylist(provider: .netease, id: 300, trackCount: 3) == false)
+
+        s.hideEmptyLibraryPlaylists = true
+        #expect(s.shouldHideLibraryPlaylist(provider: .netease, id: 100, trackCount: 5) == true)
+        #expect(s.shouldHideLibraryPlaylist(provider: .netease, id: 200, trackCount: 0) == true)
+        #expect(s.shouldHideLibraryPlaylist(provider: .netease, id: 300, trackCount: 3) == false)
+        // Turning auto-hide on must never mutate manual hidden IDs.
+        #expect(s.hiddenLibraryPlaylistIDs == ["netease:100"])
+    }
+
     @MainActor @Test func loginTransferRejectsOtherProductBeforeCredentialAccess() throws {
         let account = MusicAccount(id: "netease:42", provider: .netease, userID: "42",
                                    nickname: "Fixture", credentials: ["MUSIC_U": "synthetic"])

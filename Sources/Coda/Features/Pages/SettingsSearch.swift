@@ -338,7 +338,7 @@ struct SettingsSearchItem: Identifiable {
             .init(id: "socialToggle", title: "动态与关注入口", subtitle: "账号与音乐库 · 关闭仍可搜用户", icon: "sparkles.rectangle.stack", category: .accountsLibrary, keywords: "动态与关注 社交 用户搜索 动态广场 关注 粉丝", kind: .toggle(\.socialDiscoveryEnabled)),
             .init(id: "listeningReportSheet", title: "听歌报告与时长统计", subtitle: "账号与音乐库", icon: "chart.bar.fill", category: .accountsLibrary, keywords: "听歌报告 听歌统计 报告 海报 听歌时长", kind: .sheet(.listeningStats)),
             .init(id: "listenTogetherAction", title: "一起听（实时同步房间）", subtitle: "账号与音乐库", icon: "person.2.wave.2.fill", category: .accountsLibrary, keywords: "一起听 房间 好友 同步听歌", kind: .sheet(.listenTogether)),
-            .init(id: "homeDisplaySubpage", title: "首页与音乐库显示", subtitle: "账号与音乐库 › 首页与音乐库显示", icon: "eye", category: .accountsLibrary, keywords: "隐藏歌单 分区显示 恢复隐藏 播客 最近播放 小方块", kind: .page(.subpage(.homeAndLibraryDisplay, focusID: "libraryVisibility"))),
+            .init(id: "homeDisplaySubpage", title: "首页与音乐库显示", subtitle: "账号与音乐库 › 首页与音乐库显示", icon: "eye", category: .accountsLibrary, keywords: "隐藏歌单 自动隐藏 空歌单 0首 分区显示 恢复隐藏 播客 最近播放 小方块", kind: .page(.subpage(.homeAndLibraryDisplay, focusID: "libraryVisibility"))),
             .init(id: "localAudioToggle", title: "本地音乐库", subtitle: "账号与音乐库 › 本地音乐与自建歌单", icon: "music.note.house", category: .accountsLibrary, keywords: "本地音乐 扫描 本机音频", kind: .toggle(\.localAudioLibraryEnabled)),
             .init(id: "cueImport", title: "CUE 单文件无损分轨导入", subtitle: "账号与音乐库 › 本地音乐与自建歌单", icon: "opticaldisc", category: .accountsLibrary, keywords: "CUE 分轨 无损 导入", kind: .customToggle(
                 get: { UserDefaults.standard.bool(forKey: HostFeature.cueImport.key) },

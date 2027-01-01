@@ -728,6 +728,7 @@ final class SettingsManager: ObservableObject {
         static let showLibraryPlaylistsSection = "settings.showLibraryPlaylistsSection"
         static let showLibraryPodcastsSection = "settings.showLibraryPodcastsSection"
         static let showLibraryAlbumsSection = "settings.showLibraryAlbumsSection"
+        static let hideEmptyLibraryPlaylists = "settings.hideEmptyLibraryPlaylists"
         static let safariBarShowSearchButton = "settings.safariBarShowSearchButton"
         static let socialDiscoveryEnabled = "settings.socialDiscoveryEnabled"
         static let appleMusicBarLiveLyricsEnabled = "settings.appleMusicBarLiveLyricsEnabled"
@@ -1407,6 +1408,22 @@ final class SettingsManager: ObservableObject {
         hiddenLibraryPlaylistIDs.contains("\(provider.rawValue):\(id)")
     }
 
+    static func shouldHideLibraryPlaylist(
+        isManuallyHidden: Bool,
+        hideEmpty: Bool,
+        trackCount: Int
+    ) -> Bool {
+        isManuallyHidden || (hideEmpty && trackCount == 0)
+    }
+
+    func shouldHideLibraryPlaylist(provider: MusicProvider, id: Int, trackCount: Int) -> Bool {
+        Self.shouldHideLibraryPlaylist(
+            isManuallyHidden: isLibraryPlaylistHidden(provider: provider, id: id),
+            hideEmpty: hideEmptyLibraryPlaylists,
+            trackCount: trackCount
+        )
+    }
+
     func setLibraryPlaylistHidden(_ hidden: Bool, provider: MusicProvider, id: Int) {
         let key = "\(provider.rawValue):\(id)"
         if hidden {
@@ -1596,6 +1613,14 @@ final class SettingsManager: ObservableObject {
         didSet {
             RunLog.setting("音乐库显示收藏专辑分区", oldValue, showLibraryAlbumsSection)
             UserDefaults.standard.set(showLibraryAlbumsSection, forKey: Keys.showLibraryAlbumsSection)
+        }
+    }
+
+    /// Automatically hides playlists with 0 tracks from Library shelves and grids (default OFF).
+    @Published var hideEmptyLibraryPlaylists: Bool {
+        didSet {
+            RunLog.setting("自动隐藏 0 首空歌单", oldValue, hideEmptyLibraryPlaylists)
+            UserDefaults.standard.set(hideEmptyLibraryPlaylists, forKey: Keys.hideEmptyLibraryPlaylists)
         }
     }
 
@@ -2618,6 +2643,7 @@ final class SettingsManager: ObservableObject {
         showLibraryPlaylistsSection = defaults.object(forKey: Keys.showLibraryPlaylistsSection) as? Bool ?? true
         showLibraryPodcastsSection = defaults.object(forKey: Keys.showLibraryPodcastsSection) as? Bool ?? true
         showLibraryAlbumsSection = defaults.object(forKey: Keys.showLibraryAlbumsSection) as? Bool ?? true
+        hideEmptyLibraryPlaylists = defaults.object(forKey: Keys.hideEmptyLibraryPlaylists) as? Bool ?? false
         remoteAnnouncementsEnabled = defaults.object(forKey: Keys.remoteAnnouncementsEnabled) as? Bool ?? true
         lyricsTapMiniCoverReturnsToCover = defaults.object(forKey: Keys.lyricsTapMiniCoverReturnsToCover) as? Bool ?? true
         iPhoneLastNowPlayingShowsLyrics = defaults.object(forKey: Keys.iPhoneLastNowPlayingShowsLyrics) as? Bool ?? false

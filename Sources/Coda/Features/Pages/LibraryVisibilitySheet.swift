@@ -53,10 +53,11 @@ struct LibraryVisibilitySheet: View {
             Toggle("网易云播客电台分区", isOn: $settings.showLibraryPodcastsSection)
             Toggle("收藏专辑", isOn: $settings.showLibraryAlbumsSection)
             Toggle("最近播放", isOn: $settings.showRecentCollectionsSection)
+            Toggle("自动隐藏 0 首空歌单", isOn: $settings.hideEmptyLibraryPlaylists)
         } header: {
             Text("分区显示")
         } footer: {
-            Text("隐藏后仅在音乐库首页收起，不会删除任何账号歌单、播客或收藏。")
+            Text("隐藏后仅在音乐库首页收起，不会删除任何账号歌单、播客或收藏。开启「自动隐藏 0 首空歌单」后，下方列表仍保留这些歌单，方便查看或恢复显示。")
         }
     }
 
@@ -99,7 +100,12 @@ struct LibraryVisibilitySheet: View {
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(playlist.name)
                                             .lineLimit(1)
-                                        Text("\(playlist.trackCount) 首歌曲")
+                                        let isAutoHidden = settings.hideEmptyLibraryPlaylists
+                                            && playlist.trackCount == 0
+                                            && !settings.isLibraryPlaylistHidden(provider: provider, id: playlist.id)
+                                        Text(isAutoHidden
+                                             ? "\(playlist.trackCount) 首歌曲 · 已自动隐藏"
+                                             : "\(playlist.trackCount) 首歌曲")
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }

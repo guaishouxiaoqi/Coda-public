@@ -104,7 +104,7 @@ jobs:
       - name: Package unsigned IPA
         run: |
           VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/Info.plist")
-          test "$VERSION" = "0.1.32"
+          test "$VERSION" = "0.1.33"
           RELEASE_REPO=$(/usr/libexec/PlistBuddy -c 'Print CodaReleaseRepository' "$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/Info.plist")
           test "$RELEASE_REPO" = "guaishouxiaoqi/Coda-public"
           EXTENSION="$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/PlugIns/CodaWidget.appex"

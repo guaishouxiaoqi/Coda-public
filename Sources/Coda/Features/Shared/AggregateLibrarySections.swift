@@ -13,6 +13,7 @@ private final class AggregateLibraryChromeSettings: ObservableObject {
     @Published private(set) var showLibraryAlbumsSection: Bool
     @Published private(set) var collapsedLibraryProviders: Set<String>
     @Published private(set) var hiddenLibraryPlaylistIDs: Set<String>
+    @Published private(set) var hideEmptyLibraryPlaylists: Bool
 
     private init() {
         let s = SettingsManager.shared
@@ -24,6 +25,7 @@ private final class AggregateLibraryChromeSettings: ObservableObject {
         showLibraryAlbumsSection = s.showLibraryAlbumsSection
         collapsedLibraryProviders = s.collapsedLibraryProviders
         hiddenLibraryPlaylistIDs = s.hiddenLibraryPlaylistIDs
+        hideEmptyLibraryPlaylists = s.hideEmptyLibraryPlaylists
         s.$enhancedFeaturesEnabled.removeDuplicates().assign(to: &$enhancedFeaturesEnabled)
         s.$mergedCollectionEnabled.removeDuplicates().assign(to: &$mergedCollectionEnabled)
         s.$showRecentCollectionsSection.removeDuplicates().assign(to: &$showRecentCollectionsSection)
@@ -32,6 +34,7 @@ private final class AggregateLibraryChromeSettings: ObservableObject {
         s.$showLibraryAlbumsSection.removeDuplicates().assign(to: &$showLibraryAlbumsSection)
         s.$collapsedLibraryProviders.removeDuplicates().assign(to: &$collapsedLibraryProviders)
         s.$hiddenLibraryPlaylistIDs.removeDuplicates().assign(to: &$hiddenLibraryPlaylistIDs)
+        s.$hideEmptyLibraryPlaylists.removeDuplicates().assign(to: &$hideEmptyLibraryPlaylists)
     }
 
     func isLibraryProviderCollapsed(_ provider: MusicProvider) -> Bool {
@@ -40,6 +43,14 @@ private final class AggregateLibraryChromeSettings: ObservableObject {
 
     func isLibraryPlaylistHidden(provider: MusicProvider, id: Int) -> Bool {
         hiddenLibraryPlaylistIDs.contains("\(provider.rawValue):\(id)")
+    }
+
+    func shouldHideLibraryPlaylist(provider: MusicProvider, id: Int, trackCount: Int) -> Bool {
+        SettingsManager.shouldHideLibraryPlaylist(
+            isManuallyHidden: isLibraryPlaylistHidden(provider: provider, id: id),
+            hideEmpty: hideEmptyLibraryPlaylists,
+            trackCount: trackCount
+        )
     }
 
     func toggleLibraryProviderCollapsed(_ provider: MusicProvider) {
@@ -119,7 +130,7 @@ struct PlatformPlaylistsView: View {
     var body: some View {
         let likedID = provider == account.provider ? account.likedSongsPlaylist?.id : nil
         let entries = mode.orderedPlaylists(of: provider, likedID: likedID)
-            .filter { !settings.isLibraryPlaylistHidden(provider: provider, id: $0.id) }
+            .filter { !settings.shouldHideLibraryPlaylist(provider: provider, id: $0.id, trackCount: $0.trackCount) }
             .map { LibraryPlaylistEntry(playlist: $0, provider: provider) }
         // The order the user set on the library page, within this platform.
         let playlists = LibraryPlaylistOrder.apply(LibraryPlaylistOrder.decode(storedOrder), to: entries).map(\.playlist)
@@ -460,7 +471,7 @@ struct AggregateLibrarySections: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.section) {
             ForEach(mode.providers) { provider in
                 let visible = entries.filter {
-                    $0.provider == provider && !settings.isLibraryPlaylistHidden(provider: provider, id: $0.playlist.id)
+                    $0.provider == provider && !settings.shouldHideLibraryPlaylist(provider: provider, id: $0.playlist.id, trackCount: $0.playlist.trackCount)
                 }
                 platformShelf(provider, entries: visible)
                     .opacity(draggingProvider == provider ? 0.55 : 1)
@@ -627,7 +638,7 @@ struct AggregateLibrarySections: View {
     private var defaultEntries: [LibraryPlaylistEntry] {
         let all = mode.providers.flatMap { provider in
             mode.orderedPlaylists(of: provider, likedID: likedID(of: provider))
-                .filter { !settings.isLibraryPlaylistHidden(provider: provider, id: $0.id) }
+                .filter { !settings.shouldHideLibraryPlaylist(provider: provider, id: $0.id, trackCount: $0.trackCount) }
                 .map { LibraryPlaylistEntry(playlist: $0, provider: provider) }
         }
         func rank(_ entry: LibraryPlaylistEntry) -> Int {

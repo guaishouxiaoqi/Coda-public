@@ -10,14 +10,12 @@ struct IOSBottomBarLayoutPlan: Equatable, Sendable {
     let enablesNativeMiniPlayerAccessory: Bool
     let enablesNativeScrollMinimize: Bool
     let rendersSafariCompactBar: Bool
-    let rendersAppleMusicCollapsibleBar: Bool
     let rendersAppleMusicIntegratedBar: Bool
     let customBottomBarClearance: CGFloat
 
     static func resolve(
         style: IOSBottomBarStyle,
         enhancedFeaturesEnabled: Bool,
-        symmetricCollapse: Bool,
         scrollCollapseEnabled: Bool,
         isIOS26OrLater: Bool,
         isPhone: Bool,
@@ -30,25 +28,17 @@ struct IOSBottomBarLayoutPlan: Equatable, Sendable {
             usesCustom = false
         case .safariCompact, .appleMusicIntegrated:
             usesCustom = true
-        case .appleMusicCollapsible:
-            // 上游滚动收缩底栏已全部注释停用，统一走自有四格一体式底栏。
-            // usesCustom = symmetricCollapse || !isIOS26OrLater
-            usesCustom = true
         }
         let hidesNative = isPhoneLandscape || usesCustom
         let enablesAccessory = !isPhoneLandscape && !usesCustom
-        // 上游滚动收缩底栏已停用：不再启用系统原生滚动收缩。
-        // let enablesNativeMinimize = effectiveStyle == .appleMusicCollapsible && !usesCustom && scrollCollapseEnabled && !isPhoneLandscape
         let enablesNativeMinimize = false
         let rendersSafari = !isPhoneLandscape && effectiveStyle == .safariCompact
-        // let rendersAM = !isPhoneLandscape && effectiveStyle == .appleMusicCollapsible && usesCustom
-        let rendersAM = false
-        let rendersIntegrated = !isPhoneLandscape && (effectiveStyle == .appleMusicIntegrated || effectiveStyle == .appleMusicCollapsible)
+        let rendersIntegrated = !isPhoneLandscape && effectiveStyle == .appleMusicIntegrated
         let clearance: CGFloat
         switch effectiveStyle {
         case .native: clearance = 0
         case .safariCompact: clearance = 74
-        case .appleMusicCollapsible, .appleMusicIntegrated: clearance = 126
+        case .appleMusicIntegrated: clearance = 126
         }
         return IOSBottomBarLayoutPlan(
             usesCustomBottomBar: usesCustom,
@@ -56,7 +46,6 @@ struct IOSBottomBarLayoutPlan: Equatable, Sendable {
             enablesNativeMiniPlayerAccessory: enablesAccessory,
             enablesNativeScrollMinimize: enablesNativeMinimize,
             rendersSafariCompactBar: rendersSafari,
-            rendersAppleMusicCollapsibleBar: rendersAM,
             rendersAppleMusicIntegratedBar: rendersIntegrated,
             customBottomBarClearance: clearance
         )
@@ -297,7 +286,6 @@ private final class IOSRootChromeSettings: ObservableObject {
     @Published private(set) var appearance: AppAppearance
     @Published private(set) var enhancedFeaturesEnabled: Bool
     @Published private(set) var iosBottomBarStyle: IOSBottomBarStyle
-    @Published private(set) var appleMusicBarSymmetricCollapse: Bool
     @Published private(set) var safariBarScrollCollapseEnabled: Bool
     @Published private(set) var showMainWindowAmbientBackground: Bool
     @Published private(set) var mainWindowAmbientBackgroundIntensity: Double
@@ -309,7 +297,6 @@ private final class IOSRootChromeSettings: ObservableObject {
         appearance = s.appearance
         enhancedFeaturesEnabled = s.enhancedFeaturesEnabled
         iosBottomBarStyle = s.iosBottomBarStyle
-        appleMusicBarSymmetricCollapse = s.appleMusicBarSymmetricCollapse
         safariBarScrollCollapseEnabled = s.safariBarScrollCollapseEnabled
         showMainWindowAmbientBackground = s.showMainWindowAmbientBackground
         mainWindowAmbientBackgroundIntensity = s.mainWindowAmbientBackgroundIntensity
@@ -319,7 +306,6 @@ private final class IOSRootChromeSettings: ObservableObject {
         s.$appearance.removeDuplicates().assign(to: &$appearance)
         s.$enhancedFeaturesEnabled.removeDuplicates().assign(to: &$enhancedFeaturesEnabled)
         s.$iosBottomBarStyle.removeDuplicates().assign(to: &$iosBottomBarStyle)
-        s.$appleMusicBarSymmetricCollapse.removeDuplicates().assign(to: &$appleMusicBarSymmetricCollapse)
         s.$safariBarScrollCollapseEnabled.removeDuplicates().assign(to: &$safariBarScrollCollapseEnabled)
         s.$showMainWindowAmbientBackground.removeDuplicates().assign(to: &$showMainWindowAmbientBackground)
         s.$mainWindowAmbientBackgroundIntensity.removeDuplicates().assign(to: &$mainWindowAmbientBackgroundIntensity)
@@ -1209,7 +1195,6 @@ public struct IOSMainWindow: View {
         return IOSBottomBarLayoutPlan.resolve(
             style: rootSettings.iosBottomBarStyle,
             enhancedFeaturesEnabled: rootSettings.enhancedFeaturesEnabled,
-            symmetricCollapse: rootSettings.appleMusicBarSymmetricCollapse,
             scrollCollapseEnabled: rootSettings.safariBarScrollCollapseEnabled,
             isIOS26OrLater: isIOS26,
             isPhone: UIDevice.current.userInterfaceIdiom == .phone,
@@ -1355,9 +1340,6 @@ public struct IOSMainWindow: View {
             SafariBarScrollController.shared.expand()
         }
         .onChange(of: rootSettings.safariBarScrollCollapseEnabled) { _ in
-            SafariBarScrollController.shared.expand()
-        }
-        .onChange(of: rootSettings.appleMusicBarSymmetricCollapse) { _ in
             SafariBarScrollController.shared.expand()
         }
         .onChange(of: rootSettings.enhancedFeaturesEnabled) { _ in
@@ -1585,7 +1567,7 @@ public struct IOSMainWindow: View {
                 .contentMargins(.bottom, isPhoneLandscape ? LandscapeChromeBar.height : plan.customBottomBarClearance)
                 .background(NativeTabBarVisibility(
                     hidesBar: hidesNativeBar,
-                    styleToken: "\(hidesNativeBar)-\(shouldMinimizeOnScroll)-\(rootSettings.iosBottomBarStyle.rawValue)-\(rootSettings.appleMusicBarSymmetricCollapse)"
+                    styleToken: "\(hidesNativeBar)-\(shouldMinimizeOnScroll)-\(rootSettings.iosBottomBarStyle.rawValue)"
                 ))
 
             if plan.rendersSafariCompactBar {
@@ -1601,18 +1583,6 @@ public struct IOSMainWindow: View {
                     }
                 )
                 .padding(.bottom, 6)
-            // 上游「Apple Music 滚动收缩底栏」渲染分支已注释停用，保留源文件便于随时恢复。
-            // } else if plan.rendersAppleMusicCollapsibleBar {
-            //     AppleMusicCollapsibleTabBar(
-            //         selectedTab: tabSelection,
-            //         onReselect: popToRoot,
-            //         onOpenSearch: {
-            //             searchPath = []
-            //             exploreFocus = true
-            //         },
-            //         transitionNamespace: nowPlayingTransition
-            //     )
-            //     .padding(.bottom, 6)
             } else if plan.rendersAppleMusicIntegratedBar {
                 AppleMusicIntegratedTabBar(
                     selectedTab: tabSelection,
@@ -1695,19 +1665,7 @@ public struct IOSMainWindow: View {
                         }
                     )
                     .padding(.bottom, 8)
-                // 上游「Apple Music 滚动收缩底栏」渲染分支已注释停用，保留源文件便于随时恢复。
-                // } else if activeBottomBarStyle == .appleMusicCollapsible {
-                //     AppleMusicCollapsibleTabBar(
-                //         selectedTab: tabSelection,
-                //         onReselect: popToRoot,
-                //         onOpenSearch: {
-                //             searchPath = []
-                //             exploreFocus = true
-                //         },
-                //         transitionNamespace: nowPlayingTransition
-                //     )
-                //     .padding(.bottom, 8)
-                } else if activeBottomBarStyle == .appleMusicIntegrated || activeBottomBarStyle == .appleMusicCollapsible {
+                } else if activeBottomBarStyle == .appleMusicIntegrated {
                     AppleMusicIntegratedTabBar(
                         selectedTab: tabSelection,
                         onReselect: popToRoot,

@@ -1457,7 +1457,7 @@ final class CodaIOSUITests: XCTestCase {
             "-AppleLocale", "zh_CN",
             "-onboarding.completed", "YES",
             "-settings.remoteAnnouncementsEnabled", "NO",
-            "-settings.iosBottomBarStyle", "appleMusicCollapsible",
+            "-settings.iosBottomBarStyle", "appleMusicIntegrated",
             "-settings.safariBarScrollCollapseEnabled", "YES",
             "-settings.coverTransitionStyle", "ripple",
             "-settings.lockScreenFullScreenArtworkEnabled", "YES",

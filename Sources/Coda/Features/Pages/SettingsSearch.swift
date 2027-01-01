@@ -423,19 +423,6 @@ struct SettingsSearchItem: Identifiable {
             if settings.iosBottomBarStyle == .safariCompact {
                 items.append(.init(id: "safariSearch", title: "底栏显示搜索按钮", subtitle: "外观与显示 › 底栏与导航", icon: "magnifyingglass.circle", category: .appearanceLayout, keywords: "Safari 极简胶囊底栏 显示搜索按钮 胶囊 搜索 底栏", kind: .toggle(\.safariBarShowSearchButton)))
             }
-            // 上游「Apple Music 滚动收缩底栏」专属搜索项已注释停用。
-            // if settings.iosBottomBarStyle == .appleMusicCollapsible {
-            //     if #available(iOS 26.0, *) {
-            //         items.append(.init(id: "amSymmetric", title: "收缩时保持对称三段式", subtitle: "外观与显示 › 底栏与导航", icon: "rectangle.split.3x1", category: .appearanceLayout, keywords: "对称三段式 收缩 Apple Music", kind: .toggle(\.appleMusicBarSymmetricCollapse)))
-            //     }
-            //     let usesCustomCollapsible: Bool = {
-            //         if #available(iOS 26.0, *) { return settings.appleMusicBarSymmetricCollapse }
-            //         return true
-            //     }()
-            //     if usesCustomCollapsible {
-            //         items.append(.init(id: "amSearchTab", title: "底栏显示独立「搜索」标签", subtitle: "外观与显示 › 底栏与导航", icon: "magnifyingglass", category: .appearanceLayout, keywords: "搜索标签 独立搜索 底栏标签", kind: .toggle(\.appleMusicBarShowSearchTab)))
-            //     }
-            // }
         }
         #else
         items.append(contentsOf: [

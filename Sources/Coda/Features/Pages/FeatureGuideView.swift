@@ -190,22 +190,21 @@ enum FeatureGuideCatalog {
         ),
         FeatureGuideItem(
             id: "bottom-bar-styles",
-            title: "iOS 底部导航栏样式（含 Safari 极简胶囊与 AM 对称收缩）",
-            summary: "支持系统原生底栏、Apple Music 滚动收缩底栏与 Safari 极简胶囊底栏，可选底栏实时歌词。",
+            title: "iOS 底部导航栏样式（含四格一体式底栏与 Safari 极简胶囊）",
+            summary: "支持 Apple Music 一体式底栏（主页/广播/资料库/搜索）、系统原生底栏与 Safari 极简胶囊底栏，可选底栏实时歌词。",
             category: .lyricsAndVisuals,
             icon: "dock.rectangle",
             badge: "v1.5.0",
             settingsPath: "设置 › 外观与显示 › 底栏与导航（仅 iPhone）",
             steps: [
-                "在「底部导航栏样式」中选择「系统原生底栏」「Apple Music 滚动收缩底栏」或「Safari 极简胶囊底栏」。",
-                "在 iOS 26 及以上版本选择「Apple Music 滚动收缩底栏」后，可打开「收缩时保持对称三段式（左/中/右）」。",
+                "在「底部导航栏样式」中选择「Apple Music 一体式底栏（主页/广播/资料库/搜索）」「系统原生底栏」或「Safari 极简胶囊底栏」。",
+                "使用四格一体式底栏或 Safari 极简胶囊底栏时，可开启「底栏随页面滚动自动收缩」。",
                 "开启「底栏播控实时显示同步歌词」，无需点开全屏播放页即可在底部胶囊看实时滚动歌词（三种样式都支持）。",
-                "使用自定义收缩底栏时，还可打开“底栏显示独立「搜索」标签”。",
             ],
             tips: [
                 "针对 iOS 16–27 全系统与 iPhone 17 Pro Max 做了独立触控与液态玻璃兼容，彻底消除底栏误触与穿透。",
             ],
-            keywords: ["底栏", "导航栏", "safari", "胶囊", "apple music", "收缩", "对称", "实时歌词", "搜索栏", "液态玻璃"]
+            keywords: ["底栏", "导航栏", "safari", "胶囊", "apple music", "一体式", "收缩", "实时歌词", "搜索栏", "液态玻璃"]
         ),
         FeatureGuideItem(
             id: "folia-stage",

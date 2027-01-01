@@ -426,20 +426,17 @@ enum BluetoothDeviceClassifier {
 /// Three polished portrait bottom bar styles on iPhone (Settings › 通用、底栏与显示).
 enum IOSBottomBarStyle: String, CaseIterable, Identifiable, Sendable {
     case native
-    case appleMusicCollapsible
     case appleMusicIntegrated
     case safariCompact
 
     /// Visible picker options in Settings.
-    /// Temporarily hides upstream `.appleMusicCollapsible` so the custom integrated bar is tested cleanly.
-    static let visibleCases: [IOSBottomBarStyle] = [.native, .appleMusicIntegrated, .safariCompact]
+    static let visibleCases: [IOSBottomBarStyle] = allCases
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .native: return "系统原生底栏"
-        case .appleMusicCollapsible: return "Apple Music 滚动收缩底栏"
         case .appleMusicIntegrated: return "Apple Music 一体式底栏（主页/广播/资料库/搜索）"
         case .safariCompact: return "Safari 极简胶囊底栏"
         }
@@ -449,8 +446,6 @@ enum IOSBottomBarStyle: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .native:
             return "经典苹果原生底部导航与悬浮播放条（始终展开不收缩）"
-        case .appleMusicCollapsible:
-            return "向下滑动页面时底部导航自动收成单行液态玻璃形态（iOS 26 采用系统原生滚动收缩），上滑或轻触自动展开"
         case .appleMusicIntegrated:
             return "静止时一体式四格胶囊（主页 / 广播 / 资料库 / 搜索）与上方迷你播放器；向下滚动收起为「左圆主页 / 中间播放胶囊 / 右圆搜索」，上滑或轻触展开"
         case .safariCompact:
@@ -733,7 +728,6 @@ final class SettingsManager: ObservableObject {
         static let showLibraryPlaylistsSection = "settings.showLibraryPlaylistsSection"
         static let showLibraryPodcastsSection = "settings.showLibraryPodcastsSection"
         static let showLibraryAlbumsSection = "settings.showLibraryAlbumsSection"
-        static let appleMusicBarShowSearchTab = "settings.appleMusicBarShowSearchTab"
         static let safariBarShowSearchButton = "settings.safariBarShowSearchButton"
         static let socialDiscoveryEnabled = "settings.socialDiscoveryEnabled"
         static let appleMusicBarLiveLyricsEnabled = "settings.appleMusicBarLiveLyricsEnabled"
@@ -753,7 +747,6 @@ final class SettingsManager: ObservableObject {
         static let ripple2Duration = "settings.ripple2Duration"
         static let ripple2Softness = "settings.ripple2Softness"
         static let lockScreenFaceFramingEnabled = "settings.lockScreenFaceFramingEnabled"
-        static let appleMusicBarSymmetricCollapse = "settings.appleMusicBarSymmetricCollapse"
         static let preferHighestQualityOverSpeed = "settings.preferHighestQualityOverSpeed"
         static let mvFeatureEnabled = "settings.mvFeatureEnabled.v2"
         static let mvAsDynamicBackgroundEnabled = "settings.mvAsDynamicBackgroundEnabled"
@@ -1615,13 +1608,6 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// Shows the third "搜索" tab inside the Apple Music collapsible bottom bar (default OFF so 推荐/探索 don't duplicate Search; Issue #17).
-    @Published var appleMusicBarShowSearchTab: Bool {
-        didSet {
-            UserDefaults.standard.set(appleMusicBarShowSearchTab, forKey: Keys.appleMusicBarShowSearchTab)
-        }
-    }
-
     /// Shows the dedicated Search circle button inside the Safari compact bottom bar (default OFF to keep the capsule minimal).
     @Published var safariBarShowSearchButton: Bool {
         didSet {
@@ -1892,14 +1878,6 @@ final class SettingsManager: ObservableObject {
     @Published var bottomBarLiveLyricCustomHex: String {
         didSet {
             UserDefaults.standard.set(bottomBarLiveLyricCustomHex, forKey: Keys.bottomBarLiveLyricCustomHex)
-        }
-    }
-
-    /// Keeps Apple Music collapsible bottom bar symmetric (3-piece [Left | Mini | Library]) on iOS 26/27 (default ON; Issue #30).
-    @Published var appleMusicBarSymmetricCollapse: Bool {
-        didSet {
-            RunLog.setting("Apple 收缩底栏对称三段式", oldValue, appleMusicBarSymmetricCollapse)
-            UserDefaults.standard.set(appleMusicBarSymmetricCollapse, forKey: Keys.appleMusicBarSymmetricCollapse)
         }
     }
 
@@ -2643,7 +2621,6 @@ final class SettingsManager: ObservableObject {
         remoteAnnouncementsEnabled = defaults.object(forKey: Keys.remoteAnnouncementsEnabled) as? Bool ?? true
         lyricsTapMiniCoverReturnsToCover = defaults.object(forKey: Keys.lyricsTapMiniCoverReturnsToCover) as? Bool ?? true
         iPhoneLastNowPlayingShowsLyrics = defaults.object(forKey: Keys.iPhoneLastNowPlayingShowsLyrics) as? Bool ?? false
-        appleMusicBarShowSearchTab = defaults.object(forKey: Keys.appleMusicBarShowSearchTab) as? Bool ?? false
         safariBarShowSearchButton = defaults.object(forKey: Keys.safariBarShowSearchButton) as? Bool ?? false
         socialDiscoveryEnabled = defaults.object(forKey: Keys.socialDiscoveryEnabled) as? Bool ?? false
         crossPlatformCacheReuseEnabled = defaults.object(forKey: Keys.crossPlatformCacheReuseEnabled) as? Bool ?? true
@@ -2673,7 +2650,6 @@ final class SettingsManager: ObservableObject {
         } else {
             bottomBarLiveLyricCustomHex = "#FF6B81"
         }
-        appleMusicBarSymmetricCollapse = defaults.object(forKey: Keys.appleMusicBarSymmetricCollapse) as? Bool ?? true
         preferHighestQualityOverSpeed = defaults.object(forKey: Keys.preferHighestQualityOverSpeed) as? Bool ?? true
         mvFeatureEnabled = defaults.object(forKey: Keys.mvFeatureEnabled) as? Bool ?? false
         cinemaCustomURL = defaults.string(forKey: Keys.cinemaCustomURL) ?? ""
@@ -2800,7 +2776,7 @@ final class SettingsManager: ObservableObject {
         safariCompactBottomBar = storedSafariBar
         if let rawStyle = defaults.string(forKey: Keys.iosBottomBarStyle) {
             if rawStyle == "heartbeatExpandable" || rawStyle == "appleMusicCollapsible" {
-                // 上游滚动收缩底栏入口已暂缓隐藏，旧持久化值安全迁移至自有四格一体式底栏。
+                // 上游滚动收缩底栏已移除，旧持久化值安全迁移至自有四格一体式底栏。
                 iosBottomBarStyle = .appleMusicIntegrated
                 defaults.set(IOSBottomBarStyle.appleMusicIntegrated.rawValue, forKey: Keys.iosBottomBarStyle)
             } else if let parsedStyle = IOSBottomBarStyle(rawValue: rawStyle) {

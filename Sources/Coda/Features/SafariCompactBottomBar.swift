@@ -10,7 +10,6 @@ final class BottomBarPreferences: ObservableObject {
     @Published private(set) var enhancedFeaturesEnabled: Bool
     @Published private(set) var safariBarScrollCollapseEnabled: Bool
     @Published private(set) var safariBarShowSearchButton: Bool
-    @Published private(set) var appleMusicBarShowSearchTab: Bool
     @Published private(set) var appleMusicBarLiveLyricsEnabled: Bool
     @Published private(set) var liveLyricColorPreset: BottomBarLyricColorPreset
     @Published private(set) var liveLyricCustomHex: String
@@ -28,7 +27,6 @@ final class BottomBarPreferences: ObservableObject {
         self.enhancedFeaturesEnabled = s.enhancedFeaturesEnabled
         self.safariBarScrollCollapseEnabled = s.safariBarScrollCollapseEnabled
         self.safariBarShowSearchButton = s.safariBarShowSearchButton
-        self.appleMusicBarShowSearchTab = s.appleMusicBarShowSearchTab
         self.appleMusicBarLiveLyricsEnabled = s.appleMusicBarLiveLyricsEnabled
         self.liveLyricColorPreset = s.bottomBarLiveLyricColorPreset
         self.liveLyricCustomHex = s.bottomBarLiveLyricCustomHex
@@ -38,7 +36,6 @@ final class BottomBarPreferences: ObservableObject {
         s.$enhancedFeaturesEnabled.removeDuplicates().sink { [weak self] in self?.enhancedFeaturesEnabled = $0 }.store(in: &cancellables)
         s.$safariBarScrollCollapseEnabled.removeDuplicates().sink { [weak self] in self?.safariBarScrollCollapseEnabled = $0 }.store(in: &cancellables)
         s.$safariBarShowSearchButton.removeDuplicates().sink { [weak self] in self?.safariBarShowSearchButton = $0 }.store(in: &cancellables)
-        s.$appleMusicBarShowSearchTab.removeDuplicates().sink { [weak self] in self?.appleMusicBarShowSearchTab = $0 }.store(in: &cancellables)
         s.$appleMusicBarLiveLyricsEnabled.removeDuplicates().sink { [weak self] in self?.appleMusicBarLiveLyricsEnabled = $0 }.store(in: &cancellables)
         s.$bottomBarLiveLyricColorPreset.removeDuplicates().sink { [weak self] in self?.liveLyricColorPreset = $0 }.store(in: &cancellables)
         s.$bottomBarLiveLyricCustomHex.removeDuplicates().sink { [weak self] in self?.liveLyricCustomHex = $0 }.store(in: &cancellables)
@@ -374,24 +371,21 @@ final class SafariBarScrollController: ObservableObject {
         applySettings(
             enhanced: s.enhancedFeaturesEnabled,
             style: s.iosBottomBarStyle,
-            scrollCollapse: s.safariBarScrollCollapseEnabled,
-            symmetricCollapse: s.appleMusicBarSymmetricCollapse
+            scrollCollapse: s.safariBarScrollCollapseEnabled
         )
         // CRITICAL: Combine `@Published` emits inside `willSet` (BEFORE `s.xxx` updates).
         // Always consume the emitted tuple directly — NEVER re-read `s.xxx` inside `.sink`!
-        Publishers.CombineLatest4(
+        Publishers.CombineLatest3(
             s.$enhancedFeaturesEnabled.removeDuplicates(),
             s.$iosBottomBarStyle.removeDuplicates(),
-            s.$safariBarScrollCollapseEnabled.removeDuplicates(),
-            s.$appleMusicBarSymmetricCollapse.removeDuplicates()
+            s.$safariBarScrollCollapseEnabled.removeDuplicates()
         )
         .dropFirst()
-        .sink { [weak self] enhanced, style, scrollCollapse, symmetric in
+        .sink { [weak self] enhanced, style, scrollCollapse in
             self?.applySettings(
                 enhanced: enhanced,
                 style: style,
-                scrollCollapse: scrollCollapse,
-                symmetricCollapse: symmetric
+                scrollCollapse: scrollCollapse
             )
         }
         .store(in: &cancellables)
@@ -400,13 +394,10 @@ final class SafariBarScrollController: ObservableObject {
     func applySettings(
         enhanced: Bool,
         style: IOSBottomBarStyle,
-        scrollCollapse: Bool,
-        symmetricCollapse: Bool
+        scrollCollapse: Bool
     ) {
         let enabled = enhanced
             && scrollCollapse
-            // 上游滚动收缩底栏已注释停用：仅对 Safari 极简胶囊与自有四格一体式底栏启用。
-            // && (style == .safariCompact || style == .appleMusicCollapsible || style == .appleMusicIntegrated)
             && (style == .safariCompact || style == .appleMusicIntegrated)
         isCollapseTrackingEnabled = enabled
         Self.isCollapseTrackingEnabledFast = enabled

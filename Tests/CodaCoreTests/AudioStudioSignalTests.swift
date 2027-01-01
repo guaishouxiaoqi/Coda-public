@@ -1348,7 +1348,7 @@ struct AudioStudioSignalTests {
         #expect(info.customReleasesURL?.absoluteString == "https://github.com/91vrvd/Coda/releases")
         #expect(info.customSponsorURL?.absoluteString == "https://ifdian.net/a/91vrvd")
         #expect(AppAboutInfo.SponsorTier.all.count == 4)
-        #expect(IOSBottomBarStyle.allCases == [.native, .appleMusicCollapsible, .appleMusicIntegrated, .safariCompact])
+        #expect(IOSBottomBarStyle.allCases == [.native, .appleMusicIntegrated, .safariCompact])
     }
 
     @Test("CustomSourceStore sorts enabled sources fastest-first by latency and protects Safari bar against bottom bounce")
@@ -1563,8 +1563,8 @@ struct AudioStudioSignalTests {
         // Heartbeat official NetEase WASM AFP resources must be bundled in CodaResourceBundle
         #expect(NeteaseAudioFingerprintGenerator.hasBundledResources())
 
-        // Clean 3 verified iPhone bottom bar styles (Native, Apple Music Collapsible, Safari Compact)
-        #expect(IOSBottomBarStyle.allCases == [.native, .appleMusicCollapsible, .appleMusicIntegrated, .safariCompact])
+        // Clean 3 verified iPhone bottom bar styles (Native, Apple Music Integrated, Safari Compact)
+        #expect(IOSBottomBarStyle.allCases == [.native, .appleMusicIntegrated, .safariCompact])
         #expect(ChorusHighlightStyle.allCases.count == 4)
 
         // Remote announcement multi-button actions + backward-compatible legacy CTA

@@ -2110,6 +2110,8 @@ final class CodaIOSUITests: XCTestCase {
         XCTAssertEqual(radioTab.label, "广播")
         XCTAssertEqual(libraryTab.label, "资料库")
         XCTAssertEqual(searchTab.label, "搜索")
+        XCTAssertFalse(app.buttons["homeAIEntryCard"].firstMatch.exists,
+                       "Home AI entry card must stay hidden by default when the toggle is off.")
         attachScreen("Integrated bottom bar on Home")
 
         waitForHittable(searchTab, "Search tab must be tappable.")
@@ -2166,5 +2168,49 @@ final class CodaIOSUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["收缩时保持对称三段式"].firstMatch.exists,
                        "Upstream symmetric collapse toggle must stay hidden.")
         attachScreen("Bottom bar settings showing integrated style")
+    }
+
+    @MainActor
+    func testHomeAIEntryCardAppearsWhenEnabledAndOpensAssistant() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+            "-onboarding.completed", "YES",
+            "-disclaimer.acceptedVersion", "999",
+            "-settings.showHomeAIEntry", "YES",
+        ]
+        let originalOrientation = XCUIDevice.shared.orientation
+        defer { XCUIDevice.shared.orientation = originalOrientation }
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+
+        let gotItBtn = app.buttons["我知道了"].firstMatch
+        if gotItBtn.waitForExistence(timeout: 3) {
+            gotItBtn.tap()
+            sleep(1)
+        }
+
+        let aiCard = app.buttons["homeAIEntryCard"].firstMatch
+        XCTAssertTrue(aiCard.waitForExistence(timeout: 20),
+                      "Home AI entry card must appear when settings.showHomeAIEntry is enabled.")
+        XCTAssertTrue(aiCard.isHittable, "Home AI entry card must be unobstructed and tappable.")
+        attachScreen("Home with AI entry card enabled")
+
+        aiCard.tap()
+        let sheetTitle = app.navigationBars["Coda AI 助手"].firstMatch
+        XCTAssertTrue(sheetTitle.waitForExistence(timeout: 10),
+                      "Tapping Home AI entry card must open CodaAIAssistantSheet.")
+        let appleSegment = app.buttons["Apple 端侧"].firstMatch
+        if appleSegment.waitForExistence(timeout: 5) {
+            appleSegment.tap()
+            sleep(1)
+        }
+        attachScreen("Coda AI Assistant sheet with Apple Intelligence card")
+
+        let closeButton = app.buttons["关闭"].firstMatch
+        XCTAssertTrue(closeButton.waitForExistence(timeout: 5))
+        closeButton.tap()
+        XCTAssertTrue(aiCard.waitForExistence(timeout: 5),
+                      "Closing the assistant sheet must return to Home with the entry card visible.")
     }
 }

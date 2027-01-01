@@ -483,8 +483,8 @@ final class CodaAIAssistantService: ObservableObject {
         CodaAIKnowledgeItem(
             id: "ai-byok",
             title: "Coda AI 助手（离线秒答 / Apple 端侧 / 自填 API Key）",
-            answer: "本版本支持三种可选问答后端：① 纯离线知识库秒答；② Apple Intelligence 端侧模型（仅检测和调用系统 FoundationModels 的 SystemLanguageModel.default，不调用系统内置 ChatGPT 扩展；国行等地区限制可能返回暂不可用，届时自动降级到已配置的 BYOK 或离线秒答）；③ 自填 API Key（BYOK，仅存本机系统钥匙串、不随备份导出，不内嵌任何个人 Key 或默认代理）。",
-            keywords: ["ai", "apple intelligence", "foundationmodels", "端侧", "端侧模型", "ai可用性", "byok", "api key", "apikey", "钥匙串", "key", "接口", "模型", "离线", "隐私", "免费次数"],
+            answer: "本版本支持三种可选问答后端：① 纯离线知识库秒答；② Apple Intelligence 端侧模型（仅检测和调用系统 FoundationModels 的 SystemLanguageModel.default，不调用系统内置 ChatGPT 扩展；国行等地区限制可能返回暂不可用，届时自动降级到已配置的 BYOK 或离线秒答）；③ 自填 API Key（BYOK，仅存本机系统钥匙串、不随备份导出，不内嵌任何个人 Key 或默认代理）。此外可在「设置 → 存储与系统 → 在推荐页显示 AI 入口」（默认关闭）或助手 ⚙️ 设置内开启推荐页快捷入口。",
+            keywords: ["ai", "ai 入口", "ai入口", "ai 开关", "ai开关", "推荐页 ai", "推荐页ai", "apple intelligence", "foundationmodels", "端侧", "端侧模型", "ai可用性", "byok", "api key", "apikey", "钥匙串", "key", "接口", "模型", "离线", "隐私", "免费次数"],
             actions: []
         ),
         CodaAIKnowledgeItem(

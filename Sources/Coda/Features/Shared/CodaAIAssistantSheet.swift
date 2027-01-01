@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CodaAIAssistantSheet: View {
     @ObservedObject private var service = CodaAIAssistantService.shared
+    @ObservedObject private var settings = SettingsManager.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openDestination) private var openDestination
     @State private var inputText = ""
@@ -37,6 +38,17 @@ struct CodaAIAssistantSheet: View {
 
                     if showKeyConfig {
                         VStack(alignment: .leading, spacing: 8) {
+                            Toggle(isOn: $settings.showHomeAIEntry) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("在推荐页显示 AI 入口")
+                                        .font(.caption.weight(.semibold))
+                                    Text("开启后显示在精选推荐下方、跨平台聚合漫游上方")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .controlSize(.small)
+                            Divider()
                             Text("纯 BYOK 配置：填入你自己的 OpenAI 兼容接口地址、API Key 与模型名。API Key 仅保存在本机系统钥匙串，绝不随备份导出，也不会使用任何内置默认代理。")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
@@ -349,22 +361,40 @@ struct CodaAIAssistantSheet: View {
 }
 
 struct CodaAIHomeEntryCard: View {
+    @ObservedObject private var service = CodaAIAssistantService.shared
     let onTap: () -> Void
 
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 12) {
-                Image(systemName: "sparkles")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 34, height: 34)
-                    .background(Theme.accent.opacity(0.14), in: Circle())
+                ZStack {
+                    Circle()
+                        .fill(
+                            LinearGradient(
+                                colors: [Theme.accent, Color.indigo.opacity(0.85)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 44, height: 44)
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(.white)
+                }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Coda AI 助手 · 离线 / 端侧 / BYOK")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                    Text("空歌单开关 / 灵动岛进度圈 / 底栏样式 / Apple 端侧检测")
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text("Coda AI 助手")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.primary)
+                        Text(service.settingsTrailingBadge)
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Theme.accent.opacity(0.16), in: Capsule())
+                            .foregroundStyle(Theme.accent)
+                    }
+                    Text("离线秒答 / Apple 端侧 / 自填 API Key")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -373,17 +403,22 @@ struct CodaAIHomeEntryCard: View {
                 Spacer(minLength: 4)
 
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 34, height: 34)
+                    .background(Color.primary.opacity(0.07), in: Circle())
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.vertical, 11)
+            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 0.75)
             )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("homeAIEntryCard")
+        .accessibilityLabel("打开 Coda AI 助手")
     }
 }

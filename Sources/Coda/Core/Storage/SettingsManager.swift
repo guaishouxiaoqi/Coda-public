@@ -729,6 +729,7 @@ final class SettingsManager: ObservableObject {
         static let showLibraryPodcastsSection = "settings.showLibraryPodcastsSection"
         static let showLibraryAlbumsSection = "settings.showLibraryAlbumsSection"
         static let hideEmptyLibraryPlaylists = "settings.hideEmptyLibraryPlaylists"
+        static let showHomeAIEntry = "settings.showHomeAIEntry"
         static let safariBarShowSearchButton = "settings.safariBarShowSearchButton"
         static let socialDiscoveryEnabled = "settings.socialDiscoveryEnabled"
         static let appleMusicBarLiveLyricsEnabled = "settings.appleMusicBarLiveLyricsEnabled"
@@ -1621,6 +1622,14 @@ final class SettingsManager: ObservableObject {
         didSet {
             RunLog.setting("自动隐藏 0 首空歌单", oldValue, hideEmptyLibraryPlaylists)
             UserDefaults.standard.set(hideEmptyLibraryPlaylists, forKey: Keys.hideEmptyLibraryPlaylists)
+        }
+    }
+
+    /// Shows the compact Coda AI Assistant entry card on Home between Featured and Aggregate Roaming (default OFF).
+    @Published var showHomeAIEntry: Bool {
+        didSet {
+            RunLog.setting("在推荐页显示 AI 入口", oldValue, showHomeAIEntry)
+            UserDefaults.standard.set(showHomeAIEntry, forKey: Keys.showHomeAIEntry)
         }
     }
 
@@ -2644,6 +2653,7 @@ final class SettingsManager: ObservableObject {
         showLibraryPodcastsSection = defaults.object(forKey: Keys.showLibraryPodcastsSection) as? Bool ?? true
         showLibraryAlbumsSection = defaults.object(forKey: Keys.showLibraryAlbumsSection) as? Bool ?? true
         hideEmptyLibraryPlaylists = defaults.object(forKey: Keys.hideEmptyLibraryPlaylists) as? Bool ?? false
+        showHomeAIEntry = defaults.object(forKey: Keys.showHomeAIEntry) as? Bool ?? false
         remoteAnnouncementsEnabled = defaults.object(forKey: Keys.remoteAnnouncementsEnabled) as? Bool ?? true
         lyricsTapMiniCoverReturnsToCover = defaults.object(forKey: Keys.lyricsTapMiniCoverReturnsToCover) as? Bool ?? true
         iPhoneLastNowPlayingShowsLyrics = defaults.object(forKey: Keys.iPhoneLastNowPlayingShowsLyrics) as? Bool ?? false

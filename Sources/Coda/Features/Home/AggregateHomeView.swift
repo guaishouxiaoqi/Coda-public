@@ -11,6 +11,7 @@ private final class HomeLayoutPreferences: ObservableObject {
     @Published private(set) var compactFeaturedCards: Bool
     @Published private(set) var hideHomePlaylistsAndRadios: Bool
     @Published private(set) var featuredCardOrder: [String]
+    @Published private(set) var showHomeAIEntry: Bool
 
     private init() {
         let s = SettingsManager.shared
@@ -18,10 +19,12 @@ private final class HomeLayoutPreferences: ObservableObject {
         compactFeaturedCards = s.compactFeaturedCards
         hideHomePlaylistsAndRadios = s.hideHomePlaylistsAndRadios
         featuredCardOrder = s.featuredCardOrder
+        showHomeAIEntry = s.showHomeAIEntry
         s.$enhancedFeaturesEnabled.removeDuplicates().assign(to: &$enhancedFeaturesEnabled)
         s.$compactFeaturedCards.removeDuplicates().assign(to: &$compactFeaturedCards)
         s.$hideHomePlaylistsAndRadios.removeDuplicates().assign(to: &$hideHomePlaylistsAndRadios)
         s.$featuredCardOrder.removeDuplicates().assign(to: &$featuredCardOrder)
+        s.$showHomeAIEntry.removeDuplicates().assign(to: &$showHomeAIEntry)
     }
 }
 
@@ -102,10 +105,12 @@ private struct ChorusQuickToggleChip: View {
 struct AggregateHomeView: View {
     private var phoneLayout = PhonePageLayout()
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openDestination) private var openDestination
     @ObservedObject private var mode = AggregateMode.shared
     @StateObject private var model = AggregateHomeModel.shared
     @ObservedObject private var accounts = MusicAccountManager.shared
     @ObservedObject private var layoutPrefs = HomeLayoutPreferences.shared
+    @State private var showAIAssistantSheet = false
 
     private var providerKey: String {
         mode.browsingProviders.map { "\($0.rawValue):\(mode.userID(of: $0) ?? "")" }.joined(separator: "|")
@@ -126,6 +131,13 @@ struct AggregateHomeView: View {
                 AppTabRootTitleHeader(pageGapBelow: HomeLayout.sectionSpacing + 8)
                 PageSectionStack(spacing: HomeLayout.sectionSpacing) {
                     if mode.browsingProviders.isEmpty {
+                        if layoutPrefs.showHomeAIEntry {
+                            CodaAIHomeEntryCard {
+                                showAIAssistantSheet = true
+                            }
+                            .padding(.horizontal, phoneLayout.contentInset)
+                            .pageSection(kind: "home-ai-entry", estimatedHeight: 68)
+                        }
                         emptyPage
                     } else {
                         if layoutPrefs.compactFeaturedCards {
@@ -135,6 +147,13 @@ struct AggregateHomeView: View {
                             AggregateFeaturedRow(slots: slots, resetKey: providerKey)
                                 .equatable()
                                 .pageSection(kind: "home-featured", estimatedHeight: 380)
+                        }
+                        if layoutPrefs.showHomeAIEntry {
+                            CodaAIHomeEntryCard {
+                                showAIAssistantSheet = true
+                            }
+                            .padding(.horizontal, phoneLayout.contentInset)
+                            .pageSection(kind: "home-ai-entry", estimatedHeight: 68)
                         }
                         AggregateRoamingBannerCard()
                             .padding(.horizontal, phoneLayout.contentInset)
@@ -171,6 +190,10 @@ struct AggregateHomeView: View {
             async let library: Void = mode.refresh(force: force)
             await model.load(force: force)
             await library
+        }
+        .sheet(isPresented: $showAIAssistantSheet) {
+            CodaAIAssistantSheet()
+                .environment(\.openDestination, openDestination)
         }
     }
 

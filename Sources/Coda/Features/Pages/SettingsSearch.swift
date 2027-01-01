@@ -379,7 +379,8 @@ struct SettingsSearchItem: Identifiable {
             .init(id: "featureControlsOverview", title: "运行模式与扩展（功能开关 / 纯净原版）", subtitle: "存储与系统 › 运行模式与扩展", icon: "switch.2", category: .storageSystem, keywords: "功能开关 全部功能开关 新增扩展 恢复默认 清爽 纯净原版 运行模式", kind: .page(.subpage(.runtimeModeAndExtensions, focusID: "resetOptInExtensions"))),
             .init(id: "runLogPage", title: "运行日志", subtitle: "存储与系统", icon: "list.bullet.rectangle", category: .storageSystem, keywords: "运行日志 错误 排查 诊断", kind: .page(.runLog)),
             .init(id: "guidePage", title: "使用说明与功能百科", subtitle: "存储与系统", icon: "book.fill", category: .storageSystem, keywords: "使用说明 功能百科 教程 帮助 指南 手势", kind: .page(.featureGuide)),
-            .init(id: "aiAssistant", title: "Coda AI 助手", subtitle: "存储与系统 · 离线秒答 / Apple 端侧 / 自填 Key", icon: "sparkles", category: .storageSystem, keywords: "AI 助手 问答 离线 知识库 BYOK API Key apikey 钥匙串 客服 Apple Intelligence FoundationModels 端侧 端侧模型", kind: .customAction({ CodaAIAssistantService.shared.isSheetPresented = true })),
+            .init(id: "aiAssistant", title: "Coda AI 助手", subtitle: "存储与系统 · 离线秒答 / Apple 端侧 / 自填 Key", icon: "sparkles", category: .storageSystem, keywords: "AI 助手 问答 离线 知识库 BYOK API Key apikey 钥匙串 客服 Apple Intelligence FoundationModels 端侧 端侧模型 AI 开关 AI 入口", kind: .customAction({ CodaAIAssistantService.shared.isSheetPresented = true })),
+            .init(id: "homeAIEntry", title: "在推荐页显示 AI 入口", subtitle: "存储与系统 · 默认关闭", icon: "sparkles.rectangle.stack", category: .storageSystem, keywords: "AI 入口 推荐页 AI AI 开关 首页 AI 助手 入口开关", kind: .toggle(\.showHomeAIEntry)),
             .init(id: "sponsorPage", title: "赞助与定制", subtitle: "存储与系统", icon: "heart.fill", category: .storageSystem, keywords: "赞助 定制 爱发电", kind: .page(.sponsor)),
             .init(id: "aboutPage", title: "关于 Coda", subtitle: "存储与系统", icon: "info.circle.fill", category: .storageSystem, keywords: "关于 版本 更新 开源 许可 反馈 GitHub", kind: .page(.about)),
         ]
@@ -537,7 +538,7 @@ enum SettingsTopic: String, CaseIterable {
     case power = "性能省电与运行模式 诊断 轻量 增强版 纯净原版 耗电 发热"
     case log = "运行日志 错误 排查"
     case guide = "使用说明与功能百科 教程 帮助 手势 指南"
-    case aiAssistant = "Coda AI 助手 问答 离线 知识库 BYOK API Key Apple Intelligence FoundationModels 端侧"
+    case aiAssistant = "Coda AI 助手 问答 离线 知识库 BYOK API Key Apple Intelligence FoundationModels 端侧 AI 开关 AI 入口 推荐页 AI"
     case sponsor = "赞助与定制 赞助支持与专属定制 爱发电"
     case about = "关于 版本 更新 开源 许可 反馈 GitHub"
     #if os(macOS)

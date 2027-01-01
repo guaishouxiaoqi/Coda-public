@@ -19,6 +19,8 @@ struct CodaAIAssistantTests {
 
         #expect(CodaAIAssistantService.searchKnowledge(query: "Apple Intelligence 端侧").first?.id == "ai-byok")
         #expect(CodaAIAssistantService.searchKnowledge(query: "FoundationModels").first?.id == "ai-byok")
+        #expect(CodaAIAssistantService.searchKnowledge(query: "推荐页 AI").first?.id == "ai-byok")
+        #expect(CodaAIAssistantService.searchKnowledge(query: "AI 入口").first?.id == "ai-byok")
 
         #expect(CodaAIAssistantService.searchKnowledge(query: "高斯模糊").first?.id == "custom-bg")
         #expect(CodaAIAssistantService.searchKnowledge(query: "听歌识曲").first?.id == "song-recognition")
@@ -204,7 +206,10 @@ struct CodaAIAssistantTests {
             .deletingLastPathComponent() // repo root
         let xcconfig = try String(contentsOf: root.appendingPathComponent("Sources/iOS&iPadOS/Config/Shared.xcconfig"), encoding: .utf8)
         let projectYML = try String(contentsOf: root.appendingPathComponent("ios/project.yml"), encoding: .utf8)
+        let settingsManager = try String(contentsOf: root.appendingPathComponent("Sources/Coda/Core/Storage/SettingsManager.swift"), encoding: .utf8)
         #expect(xcconfig.contains("MARKETING_VERSION = 0.1.35"))
         #expect(projectYML.contains("MARKETING_VERSION: 0.1.35"))
+        #expect(settingsManager.contains("static let showHomeAIEntry = \"settings.showHomeAIEntry\""))
+        #expect(settingsManager.contains("showHomeAIEntry = defaults.object(forKey: Keys.showHomeAIEntry) as? Bool ?? false"))
     }
 }

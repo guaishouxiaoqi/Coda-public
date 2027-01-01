@@ -706,6 +706,10 @@ private struct StorageSystemCategoryRows: View {
             aiAssistant.isSheetPresented = true
         }
 
+        Toggle(isOn: $settings.showHomeAIEntry) {
+            settingsRowLabel("在推荐页显示 AI 入口", "默认关闭；开启后显示在精选推荐下方、跨平台聚合漫游上方。")
+        }
+
         SettingsPageLink(page: .sponsor, title: "赞助与定制", systemImage: "heart.fill") {
             Text("爱发电")
         }

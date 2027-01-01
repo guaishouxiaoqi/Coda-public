@@ -10,6 +10,7 @@
 - **新增可选 Apple Intelligence（`FoundationModels`）端侧模型后端**：在「Coda AI 助手」顶部新增分段切换器，支持在「离线秒答」「Apple 端侧」「自填 Key」之间自由切换；严格使用 `#if canImport(FoundationModels)` 与 `@available(iOS 26.0, macOS 26.0, *)` 保护，最低部署目标保持 iOS 16.0 不变且不新增任何特殊签名权限。
 - **实时可用性状态检测与地区客观文案**：每次打开助手弹窗、切换后端、点击「重新检测」或发起提问时，实时检查 `SystemLanguageModel.default.availability`（不依赖启动缓存），清晰映射 `.available`、`.deviceNotEligible`、`.appleIntelligenceNotEnabled`、`.modelNotReady` 与 `@unknown default`；明确说明国行等地区限制也可能返回 `appleIntelligenceNotEnabled`，并标注仅使用端侧模型、不含系统内置 ChatGPT 扩展。
 - **知识库上下文注入与优雅降级**：调用 `LanguageModelSession` 时自动注入与问题最相关的本地离线知识库条目，减少幻觉；当端侧不可用或调用失败时，自动降级至已配置的 BYOK 或离线知识库秒答，并保留清晰状态说明。
+- **新增推荐页 AI 入口开关（默认关闭）**：在「设置 → 存储与系统」以及 AI 助手 ⚙️ 设置内新增持久化开关「在推荐页显示 AI 入口」（支持设置搜索「AI 入口 / 推荐页 AI / AI 开关」）；关闭时不占任何空间、不影响原有间距；开启后在精选推荐横滑卡片下方、跨平台聚合漫游卡片上方展示与漫游卡风格协调统一的 `Coda AI 助手` 入口卡片，点击直接打开助手弹窗。
 - **完整保留 `0.1.34` 全部安全策略与既有功能**：零内嵌个人 Key/代理/额度，扩展 `CodaAIAssistantTests` 覆盖可用性映射、降级全矩阵与版本同步检查。
 
 ## v0.1.34 （2027-01-01 · 迁回 Coda AI 助手：纯离线秒答 + 纯 BYOK）

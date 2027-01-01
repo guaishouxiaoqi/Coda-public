@@ -6,6 +6,9 @@
 ---
 
 ---
+## v0.1.28（独立分支，基于 v0.1.27 / 91vrvd v1.6.0 迁移版）
+- **移除「Apple Music 一体式底栏」**：按体验对比反馈，删除额外添加的一体式四栏底栏（`AppleMusicIntegratedTabBar`），保留 v1.6.0 自带的「Apple Music 滚动收缩底栏」「系统原生底栏」与「Safari 极简胶囊底栏」三种样式；若旧版本曾选中过一体式底栏，升级后自动安全回退为「Apple Music 滚动收缩底栏」。
+- **保留搜索页浏览分类卡与已移植修复**：保留搜索页空状态双列分类卡、前台灵动岛进度环、评论页切歌空白修复、资料库切换动画优化，以及 `0.1.27` 的 `guaishouxiaoqi/Coda-public` 更新源改动。
 ## v0.1.27（独立分支，基于 v0.1.26 / 91vrvd v1.6.0 迁移版）
 - **切换应用内更新源到 `guaishouxiaoqi/Coda-public`**：将 `CodaReleaseRepository` 默认配置与回退值改为自己的仓库 `guaishouxiaoqi/Coda-public`，并启用 iOS 检查更新（`IOSUpdater.upstreamUpdatesDisabled = false`）。
 - **恢复关于页更新入口**：在 iOS「设置 › 关于」中恢复「启动时自动检查更新」开关与手动「检查更新」按钮，标注当前更新源，并将「版本发布」链接指向 `guaishouxiaoqi/Coda-public/releases`。

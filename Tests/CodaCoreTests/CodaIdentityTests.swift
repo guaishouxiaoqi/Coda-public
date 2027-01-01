@@ -56,6 +56,11 @@ struct CodaIdentityTests {
         #expect(ReleaseChecker.isNewer("0.1.26", than: "0.1.26") == false)
         #expect(ReleaseChecker.isNewer("0.1.25", than: "0.1.26") == false)
     }
+
+    @Test func bottomBarStylesExcludeRemovedIntegratedStyle() {
+        #expect(IOSBottomBarStyle.allCases == [.native, .appleMusicCollapsible, .safariCompact])
+        #expect(IOSBottomBarStyle(rawValue: "appleMusicIntegrated") == nil)
+    }
     @MainActor @Test func loginTransferRejectsOtherProductBeforeCredentialAccess() throws {
         let account = MusicAccount(id: "netease:42", provider: .netease, userID: "42",
                                    nickname: "Fixture", credentials: ["MUSIC_U": "synthetic"])

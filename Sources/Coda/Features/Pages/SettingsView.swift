@@ -656,14 +656,12 @@ private struct GeneralSettingsPage: View {
                             .font(Theme.Typography.caption)
                             .foregroundStyle(.secondary)
 
-                        if settings.iosBottomBarStyle == .appleMusicCollapsible || settings.iosBottomBarStyle == .safariCompact || settings.iosBottomBarStyle == .appleMusicIntegrated {
+                        if settings.iosBottomBarStyle == .appleMusicCollapsible || settings.iosBottomBarStyle == .safariCompact {
                             settingsToggleRow(
                                 "底栏随页面滚动自动收缩",
                                 detail: settings.iosBottomBarStyle == .safariCompact
                                     ? "下滑时胶囊收窄贴底，上滑或轻点可展开。"
-                                    : (settings.iosBottomBarStyle == .appleMusicIntegrated
-                                        ? "下滑时收成「左圆主页 / 中间播放胶囊 / 右圆搜索」，停滑或上滑恢复。"
-                                        : "下滑时底栏收成一行，上滑或轻点可展开。"),
+                                    : "下滑时底栏收成一行，上滑或轻点可展开。",
                                 isOn: $settings.safariBarScrollCollapseEnabled
                             )
                             if settings.iosBottomBarStyle == .appleMusicCollapsible {

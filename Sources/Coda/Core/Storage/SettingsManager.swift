@@ -427,7 +427,6 @@ enum BluetoothDeviceClassifier {
 enum IOSBottomBarStyle: String, CaseIterable, Identifiable, Sendable {
     case native
     case appleMusicCollapsible
-    case appleMusicIntegrated
     case safariCompact
 
     var id: String { rawValue }
@@ -436,7 +435,6 @@ enum IOSBottomBarStyle: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .native: return "系统原生底栏"
         case .appleMusicCollapsible: return "Apple Music 滚动收缩底栏"
-        case .appleMusicIntegrated: return "Apple Music 一体式底栏（主页/广播/资料库/搜索）"
         case .safariCompact: return "Safari 极简胶囊底栏"
         }
     }
@@ -447,8 +445,6 @@ enum IOSBottomBarStyle: String, CaseIterable, Identifiable, Sendable {
             return "经典苹果原生底部导航与悬浮播放条（始终展开不收缩）"
         case .appleMusicCollapsible:
             return "向下滑动页面时底部导航自动收成单行液态玻璃形态（iOS 26 采用系统原生滚动收缩），上滑或轻触自动展开"
-        case .appleMusicIntegrated:
-            return "静止时一体式「主页 / 广播 / 资料库 / 搜索」四栏（搜索最右、迷你播放器在上方）；滚动时收成「左圆主页 / 中间播放胶囊 / 右圆搜索」，停滑或上滑恢复"
         case .safariCompact:
             return "左右圆形玻璃按钮（推荐 / 音乐库）+ 中央可滑动迷你播控胶囊（左右滑切歌、上滑进探索、下滑收缩）"
         }
@@ -2239,7 +2235,7 @@ final class SettingsManager: ObservableObject {
         if let rawStyle = defaults.string(forKey: Keys.iosBottomBarStyle) {
             if let parsedStyle = IOSBottomBarStyle(rawValue: rawStyle) {
                 iosBottomBarStyle = parsedStyle
-            } else if rawStyle == "heartbeatExpandable" {
+            } else if rawStyle == "heartbeatExpandable" || rawStyle == "appleMusicIntegrated" {
                 iosBottomBarStyle = .appleMusicCollapsible
                 defaults.set(IOSBottomBarStyle.appleMusicCollapsible.rawValue, forKey: Keys.iosBottomBarStyle)
             } else {

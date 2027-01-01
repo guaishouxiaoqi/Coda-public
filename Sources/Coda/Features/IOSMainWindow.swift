@@ -1130,7 +1130,7 @@ public struct IOSMainWindow: View {
     /// native 2-piece collapse when the user turns symmetric collapse off.
     /// `.safariCompact` always renders our Safari compact glass capsule across iOS 16–27.
     private var usesCustomBottomBar: Bool {
-        if activeBottomBarStyle == .safariCompact || activeBottomBarStyle == .appleMusicIntegrated {
+        if activeBottomBarStyle == .safariCompact {
             return true
         }
         if activeBottomBarStyle == .appleMusicCollapsible {
@@ -1152,7 +1152,6 @@ public struct IOSMainWindow: View {
         case .native: return 0
         case .safariCompact: return 74
         case .appleMusicCollapsible: return usesCustomBottomBar ? 126 : 0
-        case .appleMusicIntegrated: return 126
         }
     }
 
@@ -1450,7 +1449,7 @@ public struct IOSMainWindow: View {
         let shouldMinimizeOnScroll = activeBottomBarStyle == .appleMusicCollapsible
             && rootSettings.safariBarScrollCollapseEnabled
             && !isPhoneLandscape
-        let hidesNativeBar = isPhoneLandscape || activeBottomBarStyle == .safariCompact || activeBottomBarStyle == .appleMusicIntegrated
+        let hidesNativeBar = isPhoneLandscape || activeBottomBarStyle == .safariCompact
         return ZStack(alignment: .bottom) {
             iOS26TabView
                 .tabBarMinimizeBehavior(shouldMinimizeOnScroll ? .onScrollDown : .never)
@@ -1466,17 +1465,6 @@ public struct IOSMainWindow: View {
                 SafariCompactBottomBar(
                     selectedTab: tabSelection,
                     onReselect: popToRoot,
-                    transitionNamespace: nowPlayingTransition
-                )
-                .padding(.bottom, 6)
-            } else if activeBottomBarStyle == .appleMusicIntegrated {
-                AppleMusicIntegratedTabBar(
-                    selectedTab: tabSelection,
-                    onReselect: popToRoot,
-                    onOpenSearch: {
-                        searchPath = []
-                        exploreFocus = true
-                    },
                     transitionNamespace: nowPlayingTransition
                 )
                 .padding(.bottom, 6)
@@ -1539,17 +1527,6 @@ public struct IOSMainWindow: View {
                     SafariCompactBottomBar(
                         selectedTab: tabSelection,
                         onReselect: popToRoot,
-                        transitionNamespace: nowPlayingTransition
-                    )
-                    .padding(.bottom, 8)
-                } else if activeBottomBarStyle == .appleMusicIntegrated {
-                    AppleMusicIntegratedTabBar(
-                        selectedTab: tabSelection,
-                        onReselect: popToRoot,
-                        onOpenSearch: {
-                            searchPath = []
-                            exploreFocus = true
-                        },
                         transitionNamespace: nowPlayingTransition
                     )
                     .padding(.bottom, 8)

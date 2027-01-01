@@ -47,7 +47,7 @@ struct CodaIdentityTests {
     }
 
     @Test func releaseCheckerComparesNumericDottedVersions() {
-        #expect(ReleaseChecker.isNewer("0.1.29", than: "0.1.28") == true)
+        #expect(ReleaseChecker.isNewer("0.1.30", than: "0.1.29") == true)
         #expect(ReleaseChecker.isNewer("0.1.10", than: "0.1.9") == true)
         #expect(ReleaseChecker.isNewer("0.2", than: "0.1.28") == true)
         #expect(ReleaseChecker.isNewer("1.0.0", than: "0.9.9") == true)
@@ -57,9 +57,11 @@ struct CodaIdentityTests {
         #expect(ReleaseChecker.isNewer("0.1.27", than: "0.1.28") == false)
     }
 
-    @Test func bottomBarStylesExcludeRemovedIntegratedStyle() {
-        #expect(IOSBottomBarStyle.allCases == [.native, .appleMusicCollapsible, .safariCompact])
-        #expect(IOSBottomBarStyle(rawValue: "appleMusicIntegrated") == nil)
+    @Test func bottomBarStylesShowIntegratedAndHideUpstreamCollapsible() {
+        #expect(IOSBottomBarStyle.allCases == [.native, .appleMusicCollapsible, .appleMusicIntegrated, .safariCompact])
+        #expect(IOSBottomBarStyle.visibleCases == [.native, .appleMusicIntegrated, .safariCompact])
+        #expect(!IOSBottomBarStyle.visibleCases.contains(.appleMusicCollapsible))
+        #expect(IOSBottomBarStyle(rawValue: "appleMusicIntegrated") == .appleMusicIntegrated)
     }
     @MainActor @Test func loginTransferRejectsOtherProductBeforeCredentialAccess() throws {
         let account = MusicAccount(id: "netease:42", provider: .netease, userID: "42",

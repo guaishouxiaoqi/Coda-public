@@ -213,7 +213,8 @@ struct CodaV171RegressionTests {
         #expect(ios26AMSymmetric.hidesNativeTabBar)
         #expect(!ios26AMSymmetric.enablesNativeMiniPlayerAccessory)
         #expect(!ios26AMSymmetric.enablesNativeScrollMinimize)
-        #expect(ios26AMSymmetric.rendersAppleMusicCollapsibleBar)
+        #expect(!ios26AMSymmetric.rendersAppleMusicCollapsibleBar)
+        #expect(ios26AMSymmetric.rendersAppleMusicIntegratedBar)
         #expect(!ios26AMSymmetric.rendersSafariCompactBar)
         #expect(ios26AMSymmetric.customBottomBarClearance == 126)
 
@@ -226,11 +227,12 @@ struct CodaV171RegressionTests {
             isPhone: true,
             isPhoneLandscape: false
         )
-        #expect(!ios26AMNative.usesCustomBottomBar)
-        #expect(!ios26AMNative.hidesNativeTabBar)
-        #expect(ios26AMNative.enablesNativeMiniPlayerAccessory)
-        #expect(ios26AMNative.enablesNativeScrollMinimize)
+        #expect(ios26AMNative.usesCustomBottomBar)
+        #expect(ios26AMNative.hidesNativeTabBar)
+        #expect(!ios26AMNative.enablesNativeMiniPlayerAccessory)
+        #expect(!ios26AMNative.enablesNativeScrollMinimize)
         #expect(!ios26AMNative.rendersAppleMusicCollapsibleBar)
+        #expect(ios26AMNative.rendersAppleMusicIntegratedBar)
 
         let ios16AM = IOSBottomBarLayoutPlan.resolve(
             style: .appleMusicCollapsible,
@@ -242,7 +244,25 @@ struct CodaV171RegressionTests {
             isPhoneLandscape: false
         )
         #expect(ios16AM.usesCustomBottomBar)
-        #expect(ios16AM.rendersAppleMusicCollapsibleBar)
+        #expect(!ios16AM.rendersAppleMusicCollapsibleBar)
+        #expect(ios16AM.rendersAppleMusicIntegratedBar)
+
+        let ios26Integrated = IOSBottomBarLayoutPlan.resolve(
+            style: .appleMusicIntegrated,
+            enhancedFeaturesEnabled: true,
+            symmetricCollapse: false,
+            scrollCollapseEnabled: true,
+            isIOS26OrLater: true,
+            isPhone: true,
+            isPhoneLandscape: false
+        )
+        #expect(ios26Integrated.usesCustomBottomBar)
+        #expect(ios26Integrated.hidesNativeTabBar)
+        #expect(!ios26Integrated.enablesNativeMiniPlayerAccessory)
+        #expect(!ios26Integrated.enablesNativeScrollMinimize)
+        #expect(!ios26Integrated.rendersAppleMusicCollapsibleBar)
+        #expect(ios26Integrated.rendersAppleMusicIntegratedBar)
+        #expect(ios26Integrated.customBottomBarClearance == 126)
 
         let ios26Safari = IOSBottomBarLayoutPlan.resolve(
             style: .safariCompact,
@@ -255,6 +275,7 @@ struct CodaV171RegressionTests {
         )
         #expect(ios26Safari.hidesNativeTabBar)
         #expect(ios26Safari.rendersSafariCompactBar)
+        #expect(!ios26Safari.rendersAppleMusicIntegratedBar)
         #expect(ios26Safari.customBottomBarClearance == 74)
 
         let landscape = IOSBottomBarLayoutPlan.resolve(
@@ -268,6 +289,7 @@ struct CodaV171RegressionTests {
         )
         #expect(!landscape.usesCustomBottomBar)
         #expect(!landscape.rendersAppleMusicCollapsibleBar)
+        #expect(!landscape.rendersAppleMusicIntegratedBar)
         #expect(!landscape.rendersSafariCompactBar)
 
         let native = IOSBottomBarLayoutPlan.resolve(
@@ -281,6 +303,7 @@ struct CodaV171RegressionTests {
         )
         #expect(!native.usesCustomBottomBar)
         #expect(!native.rendersAppleMusicCollapsibleBar)
+        #expect(!native.rendersAppleMusicIntegratedBar)
         #expect(!native.rendersSafariCompactBar)
     }
 

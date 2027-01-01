@@ -1956,7 +1956,7 @@ final class CodaIOSUITests: XCTestCase {
                              "The ring must follow the horizontal island rather than a rotated capsule.")
         attachScreen("Foreground Dynamic Island progress ring inside Coda")
 
-        let library = app.buttons["音乐库"].firstMatch
+        let library = app.buttons["bottomTab.library"].firstMatch
         XCTAssertTrue(library.waitForExistence(timeout: 15))
         library.tap()
         let settingsButton = app.buttons["设置"].firstMatch
@@ -2098,23 +2098,71 @@ final class CodaIOSUITests: XCTestCase {
             }
         }
 
-        let searchTab = app.buttons["探索"].firstMatch
-        let libraryTab = app.buttons["音乐库"].firstMatch
-        XCTAssertTrue(searchTab.waitForExistence(timeout: 20), "Explore/search tab must exist in the bottom bar.")
-        XCTAssertTrue(libraryTab.waitForExistence(timeout: 10), "Library tab must exist in the bottom bar.")
-        waitForHittable(searchTab, "Explore/search tab must be tappable.")
+        let homeTab = app.buttons["bottomTab.home"].firstMatch
+        let radioTab = app.buttons["bottomTab.radio"].firstMatch
+        let libraryTab = app.buttons["bottomTab.library"].firstMatch
+        let searchTab = app.buttons["bottomTab.search"].firstMatch
+        XCTAssertTrue(homeTab.waitForExistence(timeout: 20), "Home tab must exist in the integrated bottom bar.")
+        XCTAssertTrue(radioTab.waitForExistence(timeout: 10), "Radio tab must exist in the integrated bottom bar.")
+        XCTAssertTrue(libraryTab.waitForExistence(timeout: 10), "Library tab must exist in the integrated bottom bar.")
+        XCTAssertTrue(searchTab.waitForExistence(timeout: 10), "Search tab must exist in the integrated bottom bar.")
+        XCTAssertEqual(homeTab.label, "主页")
+        XCTAssertEqual(radioTab.label, "广播")
+        XCTAssertEqual(libraryTab.label, "资料库")
+        XCTAssertEqual(searchTab.label, "搜索")
+        attachScreen("Integrated bottom bar on Home")
+
+        waitForHittable(searchTab, "Search tab must be tappable.")
         searchTab.tap()
         let searchField = app.textFields["搜索歌曲、歌手、专辑、歌单"].firstMatch
-        XCTAssertTrue(searchField.waitForExistence(timeout: 10), "Tapping 探索 must open the search page.")
+        XCTAssertTrue(searchField.waitForExistence(timeout: 10), "Tapping 搜索 must open the search page.")
         waitForHittable(searchField, "Search field must become hittable.")
         let browseCard = app.descendants(matching: .any)["searchBrowseCategory-流行"].firstMatch
         XCTAssertTrue(browseCard.waitForExistence(timeout: 10), "Apple Music-style browse category cards must show in the empty search state.")
+        attachScreen("Integrated bottom bar on Search")
+
         waitForHittable(libraryTab, "Library tab must be tappable.")
         libraryTab.tap()
         let libraryTitle = app.descendants(matching: .staticText)["音乐库"].firstMatch
         XCTAssertTrue(libraryTitle.waitForExistence(timeout: 10), "Library tab must open the library page.")
-        waitForHittable(searchTab, "Navigation must return from Library to Explore/search.")
+        attachScreen("Integrated bottom bar on Library")
+
+        waitForHittable(searchTab, "Navigation must return from Library to Search.")
         searchTab.tap()
         XCTAssertTrue(searchField.waitForExistence(timeout: 10))
+
+        waitForHittable(libraryTab, "Navigation must return to Library before opening Settings.")
+        libraryTab.tap()
+        XCTAssertTrue(libraryTitle.waitForExistence(timeout: 10))
+
+        let settingsButton = app.buttons["设置"].firstMatch
+        XCTAssertTrue(settingsButton.waitForExistence(timeout: 10))
+        settingsButton.tap()
+        let settingsForm = app.descendants(matching: .any)["settingsForm"].firstMatch
+        XCTAssertTrue(settingsForm.waitForExistence(timeout: 10))
+        let appearanceButton = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "外观与显示")
+        ).firstMatch
+        _ = appearanceButton.waitForExistence(timeout: 5)
+        for _ in 0..<5 {
+            if appearanceButton.exists && appearanceButton.isHittable { break }
+            settingsForm.swipeUp()
+        }
+        XCTAssertTrue(appearanceButton.waitForExistence(timeout: 10))
+        appearanceButton.tap()
+        let bottomBarLink = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "底栏与导航")
+        ).firstMatch
+        _ = bottomBarLink.waitForExistence(timeout: 4)
+        for _ in 0..<6 {
+            if bottomBarLink.exists && bottomBarLink.isHittable { break }
+            settingsForm.swipeUp()
+        }
+        XCTAssertTrue(bottomBarLink.waitForExistence(timeout: 10))
+        bottomBarLink.tap()
+        XCTAssertTrue(app.navigationBars["底栏与导航"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["收缩时保持对称三段式"].firstMatch.exists,
+                       "Upstream symmetric collapse toggle must stay hidden.")
+        attachScreen("Bottom bar settings showing integrated style")
     }
 }

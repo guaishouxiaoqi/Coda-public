@@ -405,7 +405,9 @@ final class SafariBarScrollController: ObservableObject {
     ) {
         let enabled = enhanced
             && scrollCollapse
-            && (style == .safariCompact || style == .appleMusicCollapsible)
+            // 上游滚动收缩底栏已注释停用：仅对 Safari 极简胶囊与自有四格一体式底栏启用。
+            // && (style == .safariCompact || style == .appleMusicCollapsible || style == .appleMusicIntegrated)
+            && (style == .safariCompact || style == .appleMusicIntegrated)
         isCollapseTrackingEnabled = enabled
         Self.isCollapseTrackingEnabledFast = enabled
         // Reset active scroll tracking & immediately restore expanded bar whenever

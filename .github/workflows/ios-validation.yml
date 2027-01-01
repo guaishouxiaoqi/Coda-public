@@ -23,7 +23,7 @@ jobs:
           test "$(xcodebuild -version | awk 'NR == 1 { print $2 }')" = "26.5"
           xcrun simctl list runtimes | grep -F "iOS 26.5"
       - name: Test foreground playback progress ring eligibility, comments panel policy and release identity
-        run: swift test --filter "LiveActivityEligibilityTests|SongCommentsPanelPolicyTests|CodaIdentityTests"
+        run: swift test --filter "LiveActivityEligibilityTests|SongCommentsPanelPolicyTests|CodaIdentityTests|CodaV171RegressionTests/iosBottomBarLayoutPlanMatrix"
       - name: Verify the app does not request Live Activities
         run: |
           if grep -R -n -F 'Activity.request(' Sources/Coda "Sources/iOS&iPadOS/CodaIOSApp.swift"; then
@@ -53,12 +53,23 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/NavigationTests.xcresult" \
             -only-testing:CodaIOSUITests/CodaIOSUITests/testPhoneBottomNavigationRoutes \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test
-      - name: Upload navigation test diagnostics on failure
-        if: failure()
+      - name: Export navigation test screenshots
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/NavigationTests.xcresult" ]; then
+            xcrun xcresulttool export attachments \
+              --path "$RUNNER_TEMP/NavigationTests.xcresult" \
+              --output-path "$RUNNER_TEMP/NavigationTestsAttachments" \
+              || echo "Navigation screenshot export failed; raw xcresult will still be uploaded."
+          fi
+      - name: Upload navigation test diagnostics
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: NavigationTests-${{ github.run_id }}
-          path: ${{ runner.temp }}/NavigationTests.xcresult
+          path: |
+            ${{ runner.temp }}/NavigationTests.xcresult
+            ${{ runner.temp }}/NavigationTestsAttachments
           if-no-files-found: ignore
           retention-days: 7
       - name: Verify foreground ring geometry against hardware exclusion bounds on iPhone 17 Pro simulator
@@ -93,7 +104,7 @@ jobs:
       - name: Package unsigned IPA
         run: |
           VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/Info.plist")
-          test "$VERSION" = "0.1.29"
+          test "$VERSION" = "0.1.30"
           RELEASE_REPO=$(/usr/libexec/PlistBuddy -c 'Print CodaReleaseRepository' "$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/Info.plist")
           test "$RELEASE_REPO" = "guaishouxiaoqi/Coda-public"
           EXTENSION="$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/PlugIns/CodaWidget.appex"

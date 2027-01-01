@@ -427,7 +427,12 @@ enum BluetoothDeviceClassifier {
 enum IOSBottomBarStyle: String, CaseIterable, Identifiable, Sendable {
     case native
     case appleMusicCollapsible
+    case appleMusicIntegrated
     case safariCompact
+
+    /// Visible picker options in Settings.
+    /// Temporarily hides upstream `.appleMusicCollapsible` so the custom integrated bar is tested cleanly.
+    static let visibleCases: [IOSBottomBarStyle] = [.native, .appleMusicIntegrated, .safariCompact]
 
     var id: String { rawValue }
 
@@ -435,6 +440,7 @@ enum IOSBottomBarStyle: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .native: return "系统原生底栏"
         case .appleMusicCollapsible: return "Apple Music 滚动收缩底栏"
+        case .appleMusicIntegrated: return "Apple Music 一体式底栏（主页/广播/资料库/搜索）"
         case .safariCompact: return "Safari 极简胶囊底栏"
         }
     }
@@ -445,6 +451,8 @@ enum IOSBottomBarStyle: String, CaseIterable, Identifiable, Sendable {
             return "经典苹果原生底部导航与悬浮播放条（始终展开不收缩）"
         case .appleMusicCollapsible:
             return "向下滑动页面时底部导航自动收成单行液态玻璃形态（iOS 26 采用系统原生滚动收缩），上滑或轻触自动展开"
+        case .appleMusicIntegrated:
+            return "静止时一体式四格胶囊（主页 / 广播 / 资料库 / 搜索）与上方迷你播放器；向下滚动收起为「左圆主页 / 中间播放胶囊 / 右圆搜索」，上滑或轻触展开"
         case .safariCompact:
             return "左右圆形玻璃按钮（推荐 / 音乐库）+ 中央可滑动迷你播控胶囊（左右滑切歌、上滑进探索、下滑收缩）"
         }
@@ -2791,16 +2799,18 @@ final class SettingsManager: ObservableObject {
         let storedSafariBar = defaults.object(forKey: Keys.safariCompactBottomBar) as? Bool ?? false
         safariCompactBottomBar = storedSafariBar
         if let rawStyle = defaults.string(forKey: Keys.iosBottomBarStyle) {
-            if let parsedStyle = IOSBottomBarStyle(rawValue: rawStyle) {
+            if rawStyle == "heartbeatExpandable" || rawStyle == "appleMusicCollapsible" {
+                // 上游滚动收缩底栏入口已暂缓隐藏，旧持久化值安全迁移至自有四格一体式底栏。
+                iosBottomBarStyle = .appleMusicIntegrated
+                defaults.set(IOSBottomBarStyle.appleMusicIntegrated.rawValue, forKey: Keys.iosBottomBarStyle)
+            } else if let parsedStyle = IOSBottomBarStyle(rawValue: rawStyle) {
                 iosBottomBarStyle = parsedStyle
-            } else if rawStyle == "heartbeatExpandable" || rawStyle == "appleMusicIntegrated" {
-                iosBottomBarStyle = .appleMusicCollapsible
-                defaults.set(IOSBottomBarStyle.appleMusicCollapsible.rawValue, forKey: Keys.iosBottomBarStyle)
             } else {
                 iosBottomBarStyle = .native
             }
         } else {
-            iosBottomBarStyle = storedSafariBar ? .safariCompact : .native
+            // 默认启用自有四格一体式底栏（原默认为 .native）。
+            iosBottomBarStyle = storedSafariBar ? .safariCompact : .appleMusicIntegrated
         }
         #if os(iOS)
         dynamicIslandPullDownEnabled = defaults.object(forKey: Keys.dynamicIslandPullDownEnabled) as? Bool ?? true

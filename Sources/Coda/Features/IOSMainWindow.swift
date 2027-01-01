@@ -11,6 +11,7 @@ struct IOSBottomBarLayoutPlan: Equatable, Sendable {
     let enablesNativeScrollMinimize: Bool
     let rendersSafariCompactBar: Bool
     let rendersAppleMusicCollapsibleBar: Bool
+    let rendersAppleMusicIntegratedBar: Bool
     let customBottomBarClearance: CGFloat
 
     static func resolve(
@@ -27,21 +28,27 @@ struct IOSBottomBarLayoutPlan: Equatable, Sendable {
         switch effectiveStyle {
         case .native:
             usesCustom = false
-        case .safariCompact:
+        case .safariCompact, .appleMusicIntegrated:
             usesCustom = true
         case .appleMusicCollapsible:
-            usesCustom = symmetricCollapse || !isIOS26OrLater
+            // 上游滚动收缩底栏已全部注释停用，统一走自有四格一体式底栏。
+            // usesCustom = symmetricCollapse || !isIOS26OrLater
+            usesCustom = true
         }
         let hidesNative = isPhoneLandscape || usesCustom
         let enablesAccessory = !isPhoneLandscape && !usesCustom
-        let enablesNativeMinimize = effectiveStyle == .appleMusicCollapsible && !usesCustom && scrollCollapseEnabled && !isPhoneLandscape
+        // 上游滚动收缩底栏已停用：不再启用系统原生滚动收缩。
+        // let enablesNativeMinimize = effectiveStyle == .appleMusicCollapsible && !usesCustom && scrollCollapseEnabled && !isPhoneLandscape
+        let enablesNativeMinimize = false
         let rendersSafari = !isPhoneLandscape && effectiveStyle == .safariCompact
-        let rendersAM = !isPhoneLandscape && effectiveStyle == .appleMusicCollapsible && usesCustom
+        // let rendersAM = !isPhoneLandscape && effectiveStyle == .appleMusicCollapsible && usesCustom
+        let rendersAM = false
+        let rendersIntegrated = !isPhoneLandscape && (effectiveStyle == .appleMusicIntegrated || effectiveStyle == .appleMusicCollapsible)
         let clearance: CGFloat
         switch effectiveStyle {
         case .native: clearance = 0
         case .safariCompact: clearance = 74
-        case .appleMusicCollapsible: clearance = usesCustom ? 126 : 0
+        case .appleMusicCollapsible, .appleMusicIntegrated: clearance = 126
         }
         return IOSBottomBarLayoutPlan(
             usesCustomBottomBar: usesCustom,
@@ -50,6 +57,7 @@ struct IOSBottomBarLayoutPlan: Equatable, Sendable {
             enablesNativeScrollMinimize: enablesNativeMinimize,
             rendersSafariCompactBar: rendersSafari,
             rendersAppleMusicCollapsibleBar: rendersAM,
+            rendersAppleMusicIntegratedBar: rendersIntegrated,
             customBottomBarClearance: clearance
         )
     }
@@ -1593,8 +1601,20 @@ public struct IOSMainWindow: View {
                     }
                 )
                 .padding(.bottom, 6)
-            } else if plan.rendersAppleMusicCollapsibleBar {
-                AppleMusicCollapsibleTabBar(
+            // 上游「Apple Music 滚动收缩底栏」渲染分支已注释停用，保留源文件便于随时恢复。
+            // } else if plan.rendersAppleMusicCollapsibleBar {
+            //     AppleMusicCollapsibleTabBar(
+            //         selectedTab: tabSelection,
+            //         onReselect: popToRoot,
+            //         onOpenSearch: {
+            //             searchPath = []
+            //             exploreFocus = true
+            //         },
+            //         transitionNamespace: nowPlayingTransition
+            //     )
+            //     .padding(.bottom, 6)
+            } else if plan.rendersAppleMusicIntegratedBar {
+                AppleMusicIntegratedTabBar(
                     selectedTab: tabSelection,
                     onReselect: popToRoot,
                     onOpenSearch: {
@@ -1672,8 +1692,20 @@ public struct IOSMainWindow: View {
                         }
                     )
                     .padding(.bottom, 8)
-                } else if activeBottomBarStyle == .appleMusicCollapsible {
-                    AppleMusicCollapsibleTabBar(
+                // 上游「Apple Music 滚动收缩底栏」渲染分支已注释停用，保留源文件便于随时恢复。
+                // } else if activeBottomBarStyle == .appleMusicCollapsible {
+                //     AppleMusicCollapsibleTabBar(
+                //         selectedTab: tabSelection,
+                //         onReselect: popToRoot,
+                //         onOpenSearch: {
+                //             searchPath = []
+                //             exploreFocus = true
+                //         },
+                //         transitionNamespace: nowPlayingTransition
+                //     )
+                //     .padding(.bottom, 8)
+                } else if activeBottomBarStyle == .appleMusicIntegrated || activeBottomBarStyle == .appleMusicCollapsible {
+                    AppleMusicIntegratedTabBar(
                         selectedTab: tabSelection,
                         onReselect: popToRoot,
                         onOpenSearch: {

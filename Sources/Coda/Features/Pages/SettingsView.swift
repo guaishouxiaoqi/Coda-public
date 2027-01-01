@@ -1206,7 +1206,9 @@ private struct GeneralSettingsPage: View {
                 if UIDevice.current.userInterfaceIdiom == .phone {
                     Section {
                         Picker("底部导航栏样式", selection: $settings.iosBottomBarStyle) {
-                            ForEach(IOSBottomBarStyle.allCases) { style in
+                            // 上游「Apple Music 滚动收缩底栏」入口已暂缓隐藏，先保留自有四格一体式底栏以便对比。
+                            // ForEach(IOSBottomBarStyle.allCases) { style in
+                            ForEach(IOSBottomBarStyle.visibleCases) { style in
                                 Text(style.title).tag(style)
                             }
                         }
@@ -1214,12 +1216,13 @@ private struct GeneralSettingsPage: View {
                             .font(Theme.Typography.caption)
                             .foregroundStyle(.secondary)
 
-                        if settings.iosBottomBarStyle == .appleMusicCollapsible || settings.iosBottomBarStyle == .safariCompact {
+                        // 上游「Apple Music 滚动收缩底栏」相关开关已注释停用，仅适配自有四格一体式底栏与 Safari 极简胶囊底栏。
+                        if settings.iosBottomBarStyle == .appleMusicIntegrated || settings.iosBottomBarStyle == .safariCompact {
                             settingsToggleRow(
                                 "底栏随页面滚动自动收缩",
                                 detail: settings.iosBottomBarStyle == .safariCompact
                                     ? "下滑时胶囊收窄贴底，上滑或轻点可展开。"
-                                    : "下滑时底栏收成一行，上滑或轻点可展开。",
+                                    : "下滑收起为「左圆主页 / 中间播放胶囊 / 右圆搜索」，上滑或轻点展开。",
                                 isOn: $settings.safariBarScrollCollapseEnabled
                             )
                             if settings.iosBottomBarStyle == .safariCompact {
@@ -1229,28 +1232,29 @@ private struct GeneralSettingsPage: View {
                                     isOn: $settings.safariBarShowSearchButton
                                 )
                             }
-                            if settings.iosBottomBarStyle == .appleMusicCollapsible {
-                                if #available(iOS 26.0, *) {
-                                    settingsToggleRow(
-                                        "收缩时保持对称三段式（左/中/右）",
-                                        detail: "播放条居中，两侧保留主按钮和音乐库。关闭后使用系统两段式布局。",
-                                        isOn: $settings.appleMusicBarSymmetricCollapse
-                                    )
-                                }
-                                let usesCustomCollapsible: Bool = {
-                                    if #available(iOS 26.0, *) {
-                                        return settings.appleMusicBarSymmetricCollapse
-                                    }
-                                    return true
-                                }()
-                                if usesCustomCollapsible {
-                                    settingsToggleRow(
-                                        "底栏显示独立「搜索」标签",
-                                        detail: "关闭时底栏只显示「推荐」和「探索」。",
-                                        isOn: $settings.appleMusicBarShowSearchTab
-                                    )
-                                }
-                            }
+                            // 上游「Apple Music 滚动收缩底栏」专属开关已注释停用，保留便于后续随时恢复。
+                            // if settings.iosBottomBarStyle == .appleMusicCollapsible {
+                            //     if #available(iOS 26.0, *) {
+                            //         settingsToggleRow(
+                            //             "收缩时保持对称三段式（左/中/右）",
+                            //             detail: "播放条居中，两侧保留主按钮和音乐库。关闭后使用系统两段式布局。",
+                            //             isOn: $settings.appleMusicBarSymmetricCollapse
+                            //         )
+                            //     }
+                            //     let usesCustomCollapsible: Bool = {
+                            //         if #available(iOS 26.0, *) {
+                            //             return settings.appleMusicBarSymmetricCollapse
+                            //         }
+                            //         return true
+                            //     }()
+                            //     if usesCustomCollapsible {
+                            //         settingsToggleRow(
+                            //             "底栏显示独立「搜索」标签",
+                            //             detail: "关闭时底栏只显示「推荐」和「探索」。",
+                            //             isOn: $settings.appleMusicBarShowSearchTab
+                            //         )
+                            //     }
+                            // }
                         }
 
                         settingsToggleRow(

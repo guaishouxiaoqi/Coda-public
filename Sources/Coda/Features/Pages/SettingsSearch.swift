@@ -412,29 +412,30 @@ struct SettingsSearchItem: Identifiable {
 
         // iPhone-only switches hidden on iPad; bottom-bar style switches gated by current style
         if resolvedIsPhone {
-            items.append(.init(id: "bottomBarStyle", title: "底部导航栏样式", subtitle: "外观与显示 › 底栏与导航", icon: "dock.rectangle", category: .appearanceLayout, keywords: "底部导航栏样式 Safari 极简胶囊 Apple Music 系统原生 底栏", kind: .page(.subpage(.bottomBarAndNavigation, focusID: "bottomBarStyle"))))
+            items.append(.init(id: "bottomBarStyle", title: "底部导航栏样式", subtitle: "外观与显示 › 底栏与导航", icon: "dock.rectangle", category: .appearanceLayout, keywords: "底部导航栏样式 Safari 极简胶囊 Apple Music 一体式 系统原生 底栏", kind: .page(.subpage(.bottomBarAndNavigation, focusID: "bottomBarStyle"))))
             items.append(.init(id: "barLyrics", title: "底栏实时同步歌词", subtitle: "外观与显示 › 底栏与导航", icon: "captions.bubble", category: .appearanceLayout, keywords: "底栏歌词 实时歌词 迷你播放条", kind: .toggle(\.appleMusicBarLiveLyricsEnabled)))
             items.append(.init(id: "exploreFocus", title: "再点探索自动聚焦搜索框", subtitle: "外观与显示 › 底栏与导航", icon: "magnifyingglass", category: .appearanceLayout, keywords: "再点探索 聚焦搜索框", kind: .appStorageToggle(key: HostFeature.exploreFocus.key, defaultValue: false)))
             items.append(.init(id: "shakeToRotate", title: "摇一摇切换横竖屏", subtitle: "外观与显示 › 播放页与列表", icon: "iphone.radiowaves.left.and.right", category: .appearanceLayout, keywords: "摇一摇 横竖屏 封面流", kind: .toggle(\.shakeToRotate)))
 
-            if settings.iosBottomBarStyle == .appleMusicCollapsible || settings.iosBottomBarStyle == .safariCompact {
+            if settings.iosBottomBarStyle == .appleMusicIntegrated || settings.iosBottomBarStyle == .safariCompact {
                 items.append(.init(id: "safariCollapse", title: "底栏随页面滚动自动收缩", subtitle: "外观与显示 › 底栏与导航", icon: "arrow.down.to.line.compact", category: .appearanceLayout, keywords: "底栏 滚动收缩 自动收缩 胶囊 收缩", kind: .toggle(\.safariBarScrollCollapseEnabled)))
             }
             if settings.iosBottomBarStyle == .safariCompact {
                 items.append(.init(id: "safariSearch", title: "底栏显示搜索按钮", subtitle: "外观与显示 › 底栏与导航", icon: "magnifyingglass.circle", category: .appearanceLayout, keywords: "Safari 极简胶囊底栏 显示搜索按钮 胶囊 搜索 底栏", kind: .toggle(\.safariBarShowSearchButton)))
             }
-            if settings.iosBottomBarStyle == .appleMusicCollapsible {
-                if #available(iOS 26.0, *) {
-                    items.append(.init(id: "amSymmetric", title: "收缩时保持对称三段式", subtitle: "外观与显示 › 底栏与导航", icon: "rectangle.split.3x1", category: .appearanceLayout, keywords: "对称三段式 收缩 Apple Music", kind: .toggle(\.appleMusicBarSymmetricCollapse)))
-                }
-                let usesCustomCollapsible: Bool = {
-                    if #available(iOS 26.0, *) { return settings.appleMusicBarSymmetricCollapse }
-                    return true
-                }()
-                if usesCustomCollapsible {
-                    items.append(.init(id: "amSearchTab", title: "底栏显示独立「搜索」标签", subtitle: "外观与显示 › 底栏与导航", icon: "magnifyingglass", category: .appearanceLayout, keywords: "搜索标签 独立搜索 底栏标签", kind: .toggle(\.appleMusicBarShowSearchTab)))
-                }
-            }
+            // 上游「Apple Music 滚动收缩底栏」专属搜索项已注释停用。
+            // if settings.iosBottomBarStyle == .appleMusicCollapsible {
+            //     if #available(iOS 26.0, *) {
+            //         items.append(.init(id: "amSymmetric", title: "收缩时保持对称三段式", subtitle: "外观与显示 › 底栏与导航", icon: "rectangle.split.3x1", category: .appearanceLayout, keywords: "对称三段式 收缩 Apple Music", kind: .toggle(\.appleMusicBarSymmetricCollapse)))
+            //     }
+            //     let usesCustomCollapsible: Bool = {
+            //         if #available(iOS 26.0, *) { return settings.appleMusicBarSymmetricCollapse }
+            //         return true
+            //     }()
+            //     if usesCustomCollapsible {
+            //         items.append(.init(id: "amSearchTab", title: "底栏显示独立「搜索」标签", subtitle: "外观与显示 › 底栏与导航", icon: "magnifyingglass", category: .appearanceLayout, keywords: "搜索标签 独立搜索 底栏标签", kind: .toggle(\.appleMusicBarShowSearchTab)))
+            //     }
+            // }
         }
         #else
         items.append(contentsOf: [

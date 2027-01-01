@@ -2119,6 +2119,8 @@ final class CodaIOSUITests: XCTestCase {
         waitForHittable(searchField, "Search field must become hittable.")
         let browseCard = app.descendants(matching: .any)["searchBrowseCategory-流行"].firstMatch
         XCTAssertTrue(browseCard.waitForExistence(timeout: 10), "Apple Music-style browse category cards must show in the empty search state.")
+        XCTAssertTrue(searchTab.isSelected, "Search tab must be selected after tapping 搜索.")
+        XCTAssertFalse(radioTab.isSelected, "Radio tab must not stay simultaneously selected with 搜索.")
         attachScreen("Integrated bottom bar on Search")
 
         waitForHittable(libraryTab, "Library tab must be tappable.")

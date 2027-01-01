@@ -47,7 +47,7 @@ struct CodaIdentityTests {
     }
 
     @Test func releaseCheckerComparesNumericDottedVersions() {
-        #expect(ReleaseChecker.isNewer("0.1.30", than: "0.1.29") == true)
+        #expect(ReleaseChecker.isNewer("0.1.31", than: "0.1.30") == true)
         #expect(ReleaseChecker.isNewer("0.1.10", than: "0.1.9") == true)
         #expect(ReleaseChecker.isNewer("0.2", than: "0.1.28") == true)
         #expect(ReleaseChecker.isNewer("1.0.0", than: "0.9.9") == true)

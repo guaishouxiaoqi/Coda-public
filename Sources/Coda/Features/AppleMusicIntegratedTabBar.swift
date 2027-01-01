@@ -30,6 +30,7 @@ struct AppleMusicIntegratedTabBar: View {
 
     @State private var dragOffsetX: CGFloat = 0
     @State private var swipeBadge: String?
+    @State private var selectedItem: IntegratedTab = .home
     @Namespace private var tabPillNamespace
 
     private enum IntegratedTab: String, CaseIterable, Hashable {
@@ -73,6 +74,14 @@ struct AppleMusicIntegratedTabBar: View {
             case .library: return "music.note.list"
             case .search: return "magnifyingglass"
             }
+        }
+    }
+
+    private var activeItem: IntegratedTab {
+        switch selectedTab {
+        case .home: return .home
+        case .library: return .library
+        case .search: return selectedItem == .radio ? .radio : .search
         }
     }
 
@@ -150,7 +159,11 @@ struct AppleMusicIntegratedTabBar: View {
         .padding(.horizontal, horizontalMargin)
         .animation(morphAnimation, value: isCollapsed)
         .animation(.spring(response: 0.28, dampingFraction: 0.84), value: swipeBadge)
+        .onAppear {
+            syncSelectedItem(with: selectedTab)
+        }
         .onChange(of: selectedTab) { _ in
+            syncSelectedItem(with: selectedTab)
             scrollController.expand()
         }
     }
@@ -160,7 +173,7 @@ struct AppleMusicIntegratedTabBar: View {
     private func integratedTabCapsule(height: CGFloat) -> some View {
         HStack(spacing: 0) {
             ForEach(IntegratedTab.allCases, id: \.self) { item in
-                let isSelected = selectedTab == item.tab
+                let isSelected = item == activeItem
                 Button {
                     select(item)
                 } label: {
@@ -198,7 +211,7 @@ struct AppleMusicIntegratedTabBar: View {
     // MARK: - 2. Collapsed Side Orbs (left 主页 / right 搜索)
 
     private func collapsedOrb(_ item: IntegratedTab, diameter: CGFloat) -> some View {
-        let isSelected = selectedTab == item.tab
+        let isSelected = item == activeItem
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             scrollController.expand()
@@ -242,7 +255,7 @@ struct AppleMusicIntegratedTabBar: View {
                 subtitleFont: .caption,
                 titleColor: .primary,
                 fallbackSubtitleColor: .secondary,
-                lyricColor: Theme.accent
+                lyricColor: prefs.resolvedLiveLyricColor(fallbackPrimary: Theme.accent)
             )
 
             HStack(spacing: isCollapsed ? 0 : 2) {
@@ -360,11 +373,25 @@ struct AppleMusicIntegratedTabBar: View {
     private func select(_ item: IntegratedTab) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         scrollController.expand()
+        selectedItem = item
         if selectedTab == item.tab {
             onReselect(item.tab)
         } else {
             selectedTab = item.tab
             if item == .search { onOpenSearch() }
+        }
+    }
+
+    private func syncSelectedItem(with tab: IOSTab) {
+        switch tab {
+        case .home:
+            if selectedItem != .home { selectedItem = .home }
+        case .library:
+            if selectedItem != .library { selectedItem = .library }
+        case .search:
+            if selectedItem != .radio && selectedItem != .search {
+                selectedItem = .search
+            }
         }
     }
 

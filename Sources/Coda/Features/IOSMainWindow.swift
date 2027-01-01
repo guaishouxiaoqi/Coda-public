@@ -1618,12 +1618,15 @@ public struct IOSMainWindow: View {
                     selectedTab: tabSelection,
                     onReselect: popToRoot,
                     onOpenSearch: {
+                        exploreFocus = false
                         searchPath = []
-                        exploreFocus = true
+                        exploreScrollToTopToken &+= 1
                     },
                     transitionNamespace: nowPlayingTransition
                 )
                 .padding(.bottom, 6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea(.keyboard, edges: .bottom)
             }
         }
     }
@@ -1709,12 +1712,15 @@ public struct IOSMainWindow: View {
                         selectedTab: tabSelection,
                         onReselect: popToRoot,
                         onOpenSearch: {
+                            exploreFocus = false
                             searchPath = []
-                            exploreFocus = true
+                            exploreScrollToTopToken &+= 1
                         },
                         transitionNamespace: nowPlayingTransition
                     )
                     .padding(.bottom, 8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
                 } else {
                     GlassTabBar(items: orderedTabs, selection: tabSelection, onReselect: popToRoot)
                         .frame(height: Theme.Layout.FloatingChrome.tabBarHeight)

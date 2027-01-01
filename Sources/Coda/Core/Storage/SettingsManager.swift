@@ -1408,7 +1408,7 @@ final class SettingsManager: ObservableObject {
         hiddenLibraryPlaylistIDs.contains("\(provider.rawValue):\(id)")
     }
 
-    static func shouldHideLibraryPlaylist(
+    nonisolated static func shouldHideLibraryPlaylist(
         isManuallyHidden: Bool,
         hideEmpty: Bool,
         trackCount: Int

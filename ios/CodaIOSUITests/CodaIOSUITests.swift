@@ -2200,17 +2200,53 @@ final class CodaIOSUITests: XCTestCase {
         attachScreen("Home with AI entry card enabled")
 
         aiCard.tap()
-        let sheetTitle = app.navigationBars["Coda AI 助手"].firstMatch
+        let sheetTitle = app.staticTexts["aiAssistantTitle"].firstMatch
         XCTAssertTrue(sheetTitle.waitForExistence(timeout: 10),
                       "Tapping Home AI entry card must open CodaAIAssistantSheet.")
+        let welcomeHeadline = app.staticTexts["aiWelcomeHeadline"].firstMatch
+        XCTAssertTrue(welcomeHeadline.waitForExistence(timeout: 8),
+                      "Empty assistant chat must show the centered welcome state.")
+        XCTAssertFalse(app.staticTexts["对话已清空。请问想了解哪个功能或设置？"].firstMatch.exists,
+                       "Legacy cleared-chat bubble must no longer appear.")
+        attachScreen("Coda AI Assistant empty welcome state")
+
+        let quickQuestion = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "自动隐藏 0 首空歌单怎么开？")
+        ).firstMatch
+        XCTAssertTrue(quickQuestion.waitForExistence(timeout: 8),
+                      "Quick question card must be visible in welcome state.")
+        quickQuestion.tap()
+        let replyAction = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "打开首页与音乐库显示")
+        ).firstMatch
+        XCTAssertTrue(replyAction.waitForExistence(timeout: 10),
+                      "Tapping a quick question must append the offline reply with action button.")
+        attachScreen("Coda AI Assistant conversation state")
+
+        let settingsBtn = app.buttons["aiSettingsButton"].firstMatch
+        XCTAssertTrue(settingsBtn.waitForExistence(timeout: 5))
+        settingsBtn.tap()
+        let settingsNav = app.navigationBars["AI 助手设置"].firstMatch
+        XCTAssertTrue(settingsNav.waitForExistence(timeout: 8),
+                      "Tapping gear button must open AI Settings sheet.")
         let appleSegment = app.buttons["Apple 端侧"].firstMatch
         if appleSegment.waitForExistence(timeout: 5) {
             appleSegment.tap()
             sleep(1)
         }
-        attachScreen("Coda AI Assistant sheet with Apple Intelligence card")
+        attachScreen("Coda AI Settings with Apple Intelligence card")
 
-        let closeButton = app.buttons["关闭"].firstMatch
+        let doneButton = app.buttons["完成"].firstMatch
+        XCTAssertTrue(doneButton.waitForExistence(timeout: 5))
+        doneButton.tap()
+
+        let newChatBtn = app.buttons["aiNewChatButton"].firstMatch
+        XCTAssertTrue(newChatBtn.waitForExistence(timeout: 5))
+        newChatBtn.tap()
+        XCTAssertTrue(welcomeHeadline.waitForExistence(timeout: 8),
+                      "Clearing chat must return to centered welcome state.")
+
+        let closeButton = app.buttons["aiSheetCloseButton"].firstMatch
         XCTAssertTrue(closeButton.waitForExistence(timeout: 5))
         closeButton.tap()
         XCTAssertTrue(aiCard.waitForExistence(timeout: 5),

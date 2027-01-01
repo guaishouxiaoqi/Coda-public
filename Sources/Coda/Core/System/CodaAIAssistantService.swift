@@ -536,16 +536,6 @@ final class CodaAIAssistantService: ObservableObject {
             self.backendPreference = .offlineOnly
         }
         self.appleAvailability = Self.checkAppleIntelligenceAvailability()
-        if messages.isEmpty {
-            messages.append(
-                CodaAIChatMessage(
-                    isUser: false,
-                    text: "你好！我是 Coda AI 助手。\n\n默认使用纯离线知识库秒答，不内嵌任何个人 Key 或默认代理，也不会未经配置发送网络请求。\n\n你可在顶部切换：\n• 离线秒答：即问即答并附一键直达按钮\n• Apple 端侧：实时检测并可选调用系统 FoundationModels 端侧模型（不含系统 ChatGPT 扩展；不可用时自动降级）\n• 自填 Key：点右上角 ⚙️ 填入你自己的 OpenAI 兼容 HTTPS 接口地址、API Key 与模型名",
-                    isOfflineFallback: true,
-                    actions: [.openHomeAndLibraryDisplay, .openBottomBarNavigation]
-                )
-            )
-        }
     }
 
     // MARK: - Live Apple Intelligence Availability Check
@@ -787,14 +777,6 @@ final class CodaAIAssistantService: ObservableObject {
 
     func clearHistory() {
         messages.removeAll()
-        messages.append(
-            CodaAIChatMessage(
-                isUser: false,
-                text: "对话已清空。请问想了解哪个功能或设置？",
-                isOfflineFallback: true,
-                actions: []
-            )
-        )
     }
 
     func ask(_ rawQuestion: String) async {

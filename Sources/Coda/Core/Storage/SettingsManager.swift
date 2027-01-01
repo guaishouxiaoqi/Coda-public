@@ -2653,7 +2653,9 @@ final class SettingsManager: ObservableObject {
         showLibraryPodcastsSection = defaults.object(forKey: Keys.showLibraryPodcastsSection) as? Bool ?? true
         showLibraryAlbumsSection = defaults.object(forKey: Keys.showLibraryAlbumsSection) as? Bool ?? true
         hideEmptyLibraryPlaylists = defaults.object(forKey: Keys.hideEmptyLibraryPlaylists) as? Bool ?? false
-        showHomeAIEntry = defaults.object(forKey: Keys.showHomeAIEntry) as? Bool ?? false
+        // Command-line overrides live in NSArgumentDomain as strings (e.g. `YES`);
+        // bool(forKey:) interprets them correctly and still defaults to false.
+        showHomeAIEntry = defaults.bool(forKey: Keys.showHomeAIEntry)
         remoteAnnouncementsEnabled = defaults.object(forKey: Keys.remoteAnnouncementsEnabled) as? Bool ?? true
         lyricsTapMiniCoverReturnsToCover = defaults.object(forKey: Keys.lyricsTapMiniCoverReturnsToCover) as? Bool ?? true
         iPhoneLastNowPlayingShowsLyrics = defaults.object(forKey: Keys.iPhoneLastNowPlayingShowsLyrics) as? Bool ?? false

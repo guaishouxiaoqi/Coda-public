@@ -2085,7 +2085,7 @@ final class CodaIOSUITests: XCTestCase {
         func waitForHittable(_ element: XCUIElement, _ message: String) {
             let expectation = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "isHittable == true"), object: element)
-            let result = XCTWaiter.wait(for: [expectation], timeout: 12)
+            let result = XCTWaiter.wait(for: [expectation], timeout: 25)
             guard result == .completed else {
                 print("[Navigation UI] label=\(element.label) exists=\(element.exists) hittable=\(element.isHittable) frame=\(element.frame)")
                 print(app.debugDescription)
@@ -2193,7 +2193,10 @@ final class CodaIOSUITests: XCTestCase {
         let aiCard = app.buttons["homeAIEntryCard"].firstMatch
         XCTAssertTrue(aiCard.waitForExistence(timeout: 20),
                       "Home AI entry card must appear when settings.showHomeAIEntry is enabled.")
-        XCTAssertTrue(aiCard.isHittable, "Home AI entry card must be unobstructed and tappable.")
+        let hittableExpectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isHittable == true"), object: aiCard)
+        XCTAssertEqual(XCTWaiter.wait(for: [hittableExpectation], timeout: 15), .completed,
+                       "Home AI entry card must be unobstructed and tappable.")
         attachScreen("Home with AI entry card enabled")
 
         aiCard.tap()

@@ -210,6 +210,6 @@ struct CodaAIAssistantTests {
         #expect(xcconfig.contains("MARKETING_VERSION = 0.1.35"))
         #expect(projectYML.contains("MARKETING_VERSION: 0.1.35"))
         #expect(settingsManager.contains("static let showHomeAIEntry = \"settings.showHomeAIEntry\""))
-        #expect(settingsManager.contains("showHomeAIEntry = defaults.object(forKey: Keys.showHomeAIEntry) as? Bool ?? false"))
+        #expect(settingsManager.contains("showHomeAIEntry = defaults.bool(forKey: Keys.showHomeAIEntry)"))
     }
 }

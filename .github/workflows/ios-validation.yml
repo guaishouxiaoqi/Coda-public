@@ -105,18 +105,20 @@ jobs:
       - name: Package unsigned IPA
         run: |
           VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/Info.plist")
-          test "$VERSION" = "0.1.35"
+          test "$VERSION" = "0.1.36"
           RELEASE_REPO=$(/usr/libexec/PlistBuddy -c 'Print CodaReleaseRepository' "$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/Info.plist")
           test "$RELEASE_REPO" = "guaishouxiaoqi/Coda-public"
           EXTENSION="$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app/PlugIns/CodaWidget.appex"
           test -d "$EXTENSION"
           test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXTENSION/Info.plist")" = "com.apple.widgetkit-extension"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$EXTENSION/Info.plist")" = "$VERSION"
+          IPA_NAME="Coda-iOS-unsigned-${VERSION}.ipa"
           mkdir -p "$RUNNER_TEMP/payload/Payload"
           cp -R "$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app" "$RUNNER_TEMP/payload/Payload/"
-          (cd "$RUNNER_TEMP/payload" && zip -qry "$RUNNER_TEMP/Coda-iOS-unsigned.ipa" Payload)
+          (cd "$RUNNER_TEMP/payload" && zip -qry "$RUNNER_TEMP/${IPA_NAME}" Payload)
+          ls -lh "$RUNNER_TEMP/${IPA_NAME}"
       - uses: actions/upload-artifact@v4
         with:
-          name: Coda-iOS-unsigned
-          path: ${{ runner.temp }}/Coda-iOS-unsigned.ipa
+          name: Coda-iOS-unsigned-0.1.36
+          path: ${{ runner.temp }}/Coda-iOS-unsigned-0.1.36.ipa
           retention-days: 7

@@ -21,6 +21,8 @@ struct CodaAIAssistantTests {
         #expect(CodaAIAssistantService.searchKnowledge(query: "FoundationModels").first?.id == "ai-byok")
         #expect(CodaAIAssistantService.searchKnowledge(query: "推荐页 AI").first?.id == "ai-byok")
         #expect(CodaAIAssistantService.searchKnowledge(query: "AI 入口").first?.id == "ai-byok")
+        #expect(CodaAIAssistantService.searchKnowledge(query: "添加提供商").first?.id == "ai-byok")
+        #expect(CodaAIAssistantService.searchKnowledge(query: "Anthropic").first?.id == "ai-byok")
 
         #expect(CodaAIAssistantService.searchKnowledge(query: "高斯模糊").first?.id == "custom-bg")
         #expect(CodaAIAssistantService.searchKnowledge(query: "听歌识曲").first?.id == "song-recognition")
@@ -229,6 +231,8 @@ struct CodaAIAssistantTests {
         #expect(CodaAIAPIProtocol.auto.attemptSequence == [.responses, .chatCompletions])
         #expect(CodaAIAPIProtocol.responses.attemptSequence == [.responses])
         #expect(CodaAIAPIProtocol.chatCompletions.attemptSequence == [.chatCompletions])
+        #expect(CodaAIAPIProtocol.anthropicMessages.attemptSequence == [.anthropicMessages])
+        #expect(CodaAIAPIProtocol.anthropicMessages.endpointPath == "/messages")
 
         #expect(CodaAIAssistantService.shouldFallbackToChatCompletions(statusCode: 404))
         #expect(CodaAIAssistantService.shouldFallbackToChatCompletions(statusCode: 405))
@@ -345,16 +349,158 @@ struct CodaAIAssistantTests {
         #expect(state.readyConnection?.apiKey.isEmpty == true)
     }
 
-    @Test func versionMatches0135WhenManifestPresent() throws {
+    @Test func providerPresetsContainOfficialDefaultsAndZeroTrackingHeaders() {
+        let all = CodaAIProviderPreset.allPresets
+        #expect(all.count == 7)
+        #expect(CodaAIProviderPreset.defaultPresets.count == 6)
+        #expect(all.map(\.id) == ["openai", "anthropic", "deepseek", "gemini", "openrouter", "siliconflow", "custom"])
+
+        for preset in CodaAIProviderPreset.defaultPresets {
+            #expect(!preset.isCustom)
+            #expect(preset.baseURL.hasPrefix("https://"))
+            #expect(CodaAIConfig.isValidRemoteEndpoint(preset.baseURL))
+            let draft = preset.makeDraftProfile()
+            #expect(draft.name == preset.name)
+            #expect(draft.baseURL == preset.baseURL)
+            #expect(draft.apiProtocol == preset.apiProtocol)
+            #expect(draft.model.isEmpty)
+            #expect(draft.presetID == preset.id)
+            #expect(draft.fallbackBaseURLs.isEmpty)
+        }
+
+        #expect(CodaAIProviderPreset.openai.baseURL == "https://api.openai.com/v1")
+        #expect(CodaAIProviderPreset.openai.apiProtocol == .auto)
+        #expect(CodaAIProviderPreset.anthropic.baseURL == "https://api.anthropic.com/v1")
+        #expect(CodaAIProviderPreset.anthropic.apiProtocol == .anthropicMessages)
+        #expect(CodaAIProviderPreset.deepseek.baseURL == "https://api.deepseek.com/v1")
+        #expect(CodaAIProviderPreset.deepseek.apiProtocol == .chatCompletions)
+        #expect(CodaAIProviderPreset.gemini.baseURL == "https://generativelanguage.googleapis.com/v1beta/openai")
+        #expect(CodaAIProviderPreset.gemini.apiProtocol == .chatCompletions)
+        #expect(CodaAIProviderPreset.openrouter.baseURL == "https://openrouter.ai/api/v1")
+        #expect(CodaAIProviderPreset.openrouter.apiProtocol == .chatCompletions)
+        #expect(CodaAIProviderPreset.siliconflow.baseURL == "https://api.siliconflow.cn/v1")
+        #expect(CodaAIProviderPreset.siliconflow.apiProtocol == .chatCompletions)
+
+        let customDraft = CodaAIProviderPreset.custom.makeDraftProfile()
+        #expect(CodaAIProviderPreset.custom.isCustom)
+        #expect(customDraft.name.isEmpty)
+        #expect(customDraft.baseURL.isEmpty)
+        #expect(customDraft.apiProtocol == .auto)
+        #expect(customDraft.presetID == nil)
+
+        // OpenRouter preset must never attach source/title tracking headers.
+        let orReq = CodaAIAssistantService.buildChatRequest(
+            baseURL: CodaAIProviderPreset.openrouter.baseURL,
+            apiProtocol: CodaAIProviderPreset.openrouter.apiProtocol,
+            apiKey: "user-token",
+            customHeaders: [CodaAICustomHeader()],
+            model: "openai/gpt-4o-mini",
+            question: "测试",
+            context: "",
+            platformName: "iOS/iPadOS"
+        )
+        let orHeaders = orReq?.allHTTPHeaderFields ?? [:]
+        #expect(orHeaders["Authorization"] == "Bearer user-token")
+        #expect(orHeaders["X-Title"] == nil)
+        #expect(orHeaders["HTTP-Referer"] == nil)
+        #expect(orHeaders["x-opencode-session"] == nil)
+        #expect(orHeaders["User-Agent"] == nil)
+    }
+
+    @Test func endpointNormalizationSupportsGeminiOpenAIAndAnthropicPaths() {
+        let geminiBase = "https://generativelanguage.googleapis.com/v1beta/openai"
+        #expect(CodaAIConfig.endpointURL(for: geminiBase, path: "/chat/completions") == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+        #expect(CodaAIConfig.endpointURL(for: geminiBase, path: "/models") == "https://generativelanguage.googleapis.com/v1beta/openai/models")
+        #expect(CodaAIConfig.normalizeBaseURL("\(geminiBase)/chat/completions") == geminiBase)
+
+        let anthropicBase = "https://api.anthropic.com/v1"
+        #expect(CodaAIConfig.endpointURL(for: anthropicBase, path: "/messages") == "https://api.anthropic.com/v1/messages")
+        #expect(CodaAIConfig.endpointURL(for: anthropicBase, path: "/models") == "https://api.anthropic.com/v1/models")
+        #expect(CodaAIConfig.normalizeBaseURL("\(anthropicBase)/messages") == anthropicBase)
+        #expect(CodaAIConfig.endpointURL(for: "https://api.anthropic.com", path: "/messages") == "https://api.anthropic.com/v1/messages")
+    }
+
+    @Test func anthropicMessagesRequestParsingAndErrorHandling() throws {
+        let chatReq = CodaAIAssistantService.buildChatRequest(
+            baseURL: "https://api.anthropic.com/v1",
+            apiProtocol: .anthropicMessages,
+            apiKey: "sk-ant-test-placeholder",
+            customHeaders: [CodaAICustomHeader(name: "X-Custom-Test", value: "ok"), CodaAICustomHeader()],
+            model: "claude-sonnet-4-20250514",
+            question: "底栏怎么切换",
+            context: "参考内容",
+            platformName: "iOS/iPadOS"
+        )
+        #expect(chatReq?.url?.absoluteString == "https://api.anthropic.com/v1/messages")
+        #expect(chatReq?.httpMethod == "POST")
+        let chatHeaders = chatReq?.allHTTPHeaderFields ?? [:]
+        #expect(chatHeaders["x-api-key"] == "sk-ant-test-placeholder")
+        #expect(chatHeaders["anthropic-version"] == "2023-06-01")
+        #expect(chatHeaders["Authorization"] == nil)
+        #expect(chatHeaders["X-Custom-Test"] == "ok")
+        #expect(chatHeaders["User-Agent"] == nil)
+        #expect(chatHeaders["X-Title"] == nil)
+        #expect(chatHeaders["HTTP-Referer"] == nil)
+        #expect(chatHeaders["x-opencode-session"] == nil)
+
+        let bodyData = try #require(chatReq?.httpBody)
+        let bodyJSON = try #require(JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
+        #expect(bodyJSON["model"] as? String == "claude-sonnet-4-20250514")
+        #expect((bodyJSON["system"] as? String)?.isEmpty == false)
+        #expect((bodyJSON["max_tokens"] as? Int ?? 0) > 0)
+        let messages = try #require(bodyJSON["messages"] as? [[String: Any]])
+        #expect(messages.count == 1)
+        #expect(messages.first?["role"] as? String == "user")
+
+        let modelsReq = CodaAIAssistantService.buildModelsRequest(
+            baseURL: "https://api.anthropic.com/v1",
+            apiProtocol: .anthropicMessages,
+            apiKey: "sk-ant-test-placeholder",
+            customHeaders: []
+        )
+        #expect(modelsReq?.url?.absoluteString == "https://api.anthropic.com/v1/models")
+        #expect(modelsReq?.allHTTPHeaderFields?["x-api-key"] == "sk-ant-test-placeholder")
+        #expect(modelsReq?.allHTTPHeaderFields?["anthropic-version"] == "2023-06-01")
+        #expect(modelsReq?.allHTTPHeaderFields?["Authorization"] == nil)
+
+        let anthropicNoKeyReq = CodaAIAssistantService.buildModelsRequest(
+            baseURL: "https://api.anthropic.com/v1",
+            apiProtocol: .anthropicMessages,
+            apiKey: nil,
+            customHeaders: []
+        )
+        #expect(anthropicNoKeyReq?.allHTTPHeaderFields?["x-api-key"] == nil)
+        #expect(anthropicNoKeyReq?.allHTTPHeaderFields?["anthropic-version"] == "2023-06-01")
+
+        let replyJSON = #"{"id":"msg_1","type":"message","content":[{"type":"thinking","thinking":"..."},{"type":"text","text":"第一段"},{"type":"text","text":"第二段"}]}"#
+        #expect(CodaAIAssistantService.parseResponseText(from: Data(replyJSON.utf8), apiProtocol: .anthropicMessages) == "第一段\n第二段")
+        let openAIStyleJSON = #"{"choices":[{"message":{"content":"不该误解析"}}]}"#
+        #expect(CodaAIAssistantService.parseResponseText(from: Data(openAIStyleJSON.utf8), apiProtocol: .anthropicMessages) == nil)
+
+        // Auth failures must stop fallback URL hopping; transient errors may retry next base URL.
+        #expect(!CodaAIAssistantService.shouldTryNextBaseURL(statusCode: 401))
+        #expect(!CodaAIAssistantService.shouldTryNextBaseURL(statusCode: 403))
+        #expect(CodaAIAssistantService.shouldTryNextBaseURL(statusCode: 429))
+        #expect(CodaAIAssistantService.shouldTryNextBaseURL(statusCode: 500))
+    }
+
+    @Test func versionMatches0136AndPackagedIPANameIncludesVersion() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent() // CodaCoreTests
             .deletingLastPathComponent() // Tests
             .deletingLastPathComponent() // repo root
         let xcconfig = try String(contentsOf: root.appendingPathComponent("Sources/iOS&iPadOS/Config/Shared.xcconfig"), encoding: .utf8)
         let projectYML = try String(contentsOf: root.appendingPathComponent("ios/project.yml"), encoding: .utf8)
+        let pbxproj = try String(contentsOf: root.appendingPathComponent("ios/CodaIOS.xcodeproj/project.pbxproj"), encoding: .utf8)
+        let workflow = try String(contentsOf: root.appendingPathComponent(".github/workflows/ios-validation.yml"), encoding: .utf8)
         let settingsManager = try String(contentsOf: root.appendingPathComponent("Sources/Coda/Core/Storage/SettingsManager.swift"), encoding: .utf8)
-        #expect(xcconfig.contains("MARKETING_VERSION = 0.1.35"))
-        #expect(projectYML.contains("MARKETING_VERSION: 0.1.35"))
+        #expect(xcconfig.contains("MARKETING_VERSION = 0.1.36"))
+        #expect(projectYML.contains("MARKETING_VERSION: 0.1.36"))
+        #expect(pbxproj.contains("MARKETING_VERSION = 0.1.36;"))
+        #expect(!pbxproj.contains("MARKETING_VERSION = 0.1.35;"))
+        #expect(workflow.contains("test \"$VERSION\" = \"0.1.36\""))
+        #expect(workflow.contains("Coda-iOS-unsigned-${VERSION}.ipa"))
+        #expect(workflow.contains("Coda-iOS-unsigned-0.1.36.ipa"))
         #expect(settingsManager.contains("static let showHomeAIEntry = \"settings.showHomeAIEntry\""))
         #expect(settingsManager.contains("showHomeAIEntry = defaults.bool(forKey: Keys.showHomeAIEntry)"))
     }

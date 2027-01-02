@@ -805,12 +805,8 @@ private struct CodaAIAssistantSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
-    @State private var editorContext: CustomAPIEditorContext?
-
-    private struct CustomAPIEditorContext: Identifiable {
-        let id = UUID()
-        let existingProfile: CodaCustomAPIProfile?
-    }
+    @State private var showProviderPicker = false
+    @State private var editingProfile: CodaCustomAPIProfile?
 
     var body: some View {
         NavigationStack {
@@ -842,7 +838,7 @@ private struct CodaAIAssistantSettingsSheet: View {
 
                 Section {
                     if service.customProfiles.isEmpty {
-                        Text("尚未添加自定义 API 地址。可添加 OpenAI Responses / Chat Completions 兼容接口用于测试或个人问答。")
+                        Text("尚未添加 API 提供商。点击下方「添加提供商」，可从默认预设快速填入官方地址，或添加任意自定义地址。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
@@ -850,6 +846,7 @@ private struct CodaAIAssistantSettingsSheet: View {
                             let isSelected = service.activeProfile?.id == profile.id
                             let keySaved = service.apiKeyExists(for: profile.id)
                             let headerCount = service.customHeaderCount(for: profile.id)
+                            let matchedPreset = CodaAIProviderPreset.preset(for: profile.presetID)
                             HStack(spacing: 10) {
                                 Button {
                                     service.selectProfile(profile.id)
@@ -858,6 +855,9 @@ private struct CodaAIAssistantSettingsSheet: View {
                                     HStack(spacing: 10) {
                                         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                                             .foregroundStyle(isSelected ? Theme.accent : .secondary)
+                                        if let matchedPreset {
+                                            CodaProviderBadgeIcon(preset: matchedPreset, size: 28)
+                                        }
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(profile.displayName)
                                                 .font(.subheadline.weight(.semibold))
@@ -879,7 +879,7 @@ private struct CodaAIAssistantSettingsSheet: View {
                                 .buttonStyle(.plain)
 
                                 Button {
-                                    editorContext = CustomAPIEditorContext(existingProfile: profile)
+                                    editingProfile = profile
                                 } label: {
                                     Image(systemName: "slider.horizontal.3")
                                         .font(.system(size: 14, weight: .medium))
@@ -910,9 +910,9 @@ private struct CodaAIAssistantSettingsSheet: View {
                     }
 
                     Button {
-                        editorContext = CustomAPIEditorContext(existingProfile: nil)
+                        showProviderPicker = true
                     } label: {
-                        Label("添加自定义地址", systemImage: "plus.circle.fill")
+                        Label("添加提供商", systemImage: "plus.circle.fill")
                             .foregroundStyle(Theme.accent)
                     }
                     .accessibilityIdentifier("aiAddCustomAPIButton")
@@ -924,9 +924,9 @@ private struct CodaAIAssistantSettingsSheet: View {
                         }
                     }
                 } header: {
-                    Text("自定义 API 地址")
+                    Text("API 提供商")
                 } footer: {
-                    Text("纯测试 / BYOK 配置：API 密钥与自定义请求头仅保存在本机系统钥匙串，绝不随备份导出，也不会附加任何预设标识头。")
+                    Text("纯测试 / BYOK 配置：默认预设仅填入官方地址与协议、不含任何密钥；所有密钥与自定义请求头仅保存在本机系统钥匙串，绝不随备份导出，也不会附加任何预设来源或会话标头。")
                 }
 
                 Section("关于与反馈") {
@@ -956,8 +956,22 @@ private struct CodaAIAssistantSettingsSheet: View {
             .onAppear {
                 service.refreshAppleIntelligenceAvailability()
             }
-            .sheet(item: $editorContext) { context in
-                CodaCustomAPIEditorSheet(service: service, existingProfile: context.existingProfile)
+            .sheet(isPresented: $showProviderPicker) {
+                CodaProviderPickerSheet(service: service)
+            }
+            .sheet(item: $editingProfile) { profile in
+                NavigationStack {
+                    CodaCustomAPIEditorSheet(
+                        service: service,
+                        existingProfile: profile,
+                        preset: CodaAIProviderPreset.preset(for: profile.presetID),
+                        showsCancelButton: true,
+                        onCompleted: { editingProfile = nil }
+                    )
+                }
+                #if os(macOS)
+                .frame(minWidth: 440, idealWidth: 480, minHeight: 560, idealHeight: 660)
+                #endif
             }
         }
         #if os(macOS)
@@ -976,12 +990,104 @@ private struct CodaAIAssistantSettingsSheet: View {
     }
 }
 
+// MARK: - Provider Badge Icon
+
+private struct CodaProviderBadgeIcon: View {
+    let preset: CodaAIProviderPreset
+    var size: CGFloat = 34
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(preset.badgeColor)
+                .frame(width: size, height: size)
+            if preset.id == "openai" && colorScheme == .dark {
+                Circle()
+                    .stroke(Color.white.opacity(0.28), lineWidth: 0.75)
+                    .frame(width: size, height: size)
+            }
+            if let text = preset.iconText {
+                Text(text)
+                    .font(.system(size: size * 0.40, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+            } else {
+                Image(systemName: preset.iconSymbol)
+                    .font(.system(size: size * 0.46, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Provider Preset Picker Sheet (Native Coda Grouped Form)
+
+private struct CodaProviderPickerSheet: View {
+    @ObservedObject var service: CodaAIAssistantService
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    ForEach(CodaAIProviderPreset.allPresets) { preset in
+                        NavigationLink {
+                            CodaCustomAPIEditorSheet(
+                                service: service,
+                                existingProfile: nil,
+                                preset: preset,
+                                showsCancelButton: false,
+                                onCompleted: { dismiss() }
+                            )
+                        } label: {
+                            HStack(spacing: 14) {
+                                CodaProviderBadgeIcon(preset: preset, size: 36)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(preset.name)
+                                        .font(.body.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    Text(preset.subtitle)
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 6)
+                            }
+                            .padding(.vertical, 3)
+                        }
+                        .accessibilityIdentifier("aiProviderPreset.\(preset.id)")
+                    }
+                } footer: {
+                    Text("预设仅自动填入官方服务地址与推荐协议，需自填 API 密钥后使用。自定义地址可添加任意多个，所有密钥与请求头仅保存在本机系统钥匙串，离线秒答与端侧模型始终可用。")
+                        .padding(.top, 4)
+                }
+            }
+            .navigationTitle("添加提供商")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                        .accessibilityIdentifier("aiProviderPickerCancelButton")
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 440, idealWidth: 480, minHeight: 540, idealHeight: 620)
+        #endif
+    }
+}
+
 // MARK: - Custom API Editor Sheet (Poki + DSH Go Capabilities, Native Coda Form Styling)
 
 private struct CodaCustomAPIEditorSheet: View {
     @ObservedObject var service: CodaAIAssistantService
     let existingProfile: CodaCustomAPIProfile?
-    @Environment(\.dismiss) private var dismiss
+    let preset: CodaAIProviderPreset?
+    let showsCancelButton: Bool
+    let onCompleted: () -> Void
 
     private struct FallbackEntry: Identifiable, Equatable {
         let id = UUID()
@@ -1008,6 +1114,34 @@ private struct CodaCustomAPIEditorSheet: View {
 
     private var isEditing: Bool { existingProfile != nil }
 
+    private var editorTitle: String {
+        if isEditing {
+            return existingProfile?.displayName ?? "编辑配置"
+        }
+        if let preset, !preset.isCustom {
+            return preset.name
+        }
+        return "自定义地址"
+    }
+
+    private var protocolFooterText: String {
+        if apiProtocol == .anthropicMessages {
+            return "原生 Anthropic Messages API（POST /messages）。仅发送官方必需的 x-api-key（若已填密钥）与 anthropic-version: \(CodaAIAPIProtocol.anthropicVersion)，不附带任何预设来源或会话标头。"
+        }
+        return "「自动」会先尝试 Responses API，地址不支持时自动改用 Chat Completions。仅支持 HTTPS 或本机回环地址（localhost / 127.0.0.1）。"
+    }
+
+    private var modelPlaceholder: String {
+        preset?.suggestedModelPlaceholder ?? "模型 ID（必填，可手动输入）"
+    }
+
+    private var apiKeyFooterText: String {
+        if apiProtocol == .anthropicMessages {
+            return "可选。若填写，仅安全存入本机系统钥匙串，并以 x-api-key 仅发往此配置的服务地址。"
+        }
+        return "可选。若填写，仅安全存入本机系统钥匙串，且仅发往此配置的服务地址；留空则不发送 Authorization 头。"
+    }
+
     private var canSave: Bool {
         CodaAIConfig.isValidRemoteEndpoint(baseURL)
             && !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1022,9 +1156,24 @@ private struct CodaCustomAPIEditorSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("名称") {
+        Form {
+            if !isEditing, let preset, !preset.isCustom {
+                Section {
+                    HStack(spacing: 12) {
+                        CodaProviderBadgeIcon(preset: preset, size: 34)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("已按 \(preset.name) 预设填入")
+                                .font(.subheadline.weight(.semibold))
+                            Text("仅填入官方地址与协议，不包含任何 API 密钥或预设标头")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+
+            Section("名称") {
                     TextField("名称，例如测试网关（可选）", text: $name)
                         #if os(iOS)
                         .autocorrectionDisabled()
@@ -1050,7 +1199,7 @@ private struct CodaCustomAPIEditorSheet: View {
                 } header: {
                     Text("服务地址")
                 } footer: {
-                    Text("「自动」会先尝试 Responses API，地址不支持时自动改用 Chat Completions。仅支持 HTTPS 或本机回环地址（localhost / 127.0.0.1）。")
+                    Text(protocolFooterText)
                 }
 
                 Section {
@@ -1087,7 +1236,7 @@ private struct CodaCustomAPIEditorSheet: View {
                 }
 
                 Section {
-                    TextField("模型 ID（必填，可手动输入）", text: $model)
+                    TextField(modelPlaceholder, text: $model)
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -1205,7 +1354,7 @@ private struct CodaCustomAPIEditorSheet: View {
                 } header: {
                     Text("API 密钥")
                 } footer: {
-                    Text("可选。若填写，仅安全存入本机系统钥匙串，且仅发往此配置的服务地址；留空则不发送 Authorization 头。")
+                    Text(apiKeyFooterText)
                 }
 
                 Section {
@@ -1289,7 +1438,7 @@ private struct CodaCustomAPIEditorSheet: View {
                         }
                     }
                 } footer: {
-                    Text("可选，默认完全空白且不附带任何预设标识或 User-Agent。仅当名称和值均非空时，才会随此配置的服务地址发送，值将安全存入本机钥匙串。")
+                    Text("可选，默认完全空白且不附带任何预设来源、会话标头或自定义 User-Agent。仅当名称和值均非空时，才会随此配置的服务地址发送，值将安全存入本机钥匙串。")
                 }
 
                 if let existingProfile {
@@ -1297,18 +1446,20 @@ private struct CodaCustomAPIEditorSheet: View {
                         Button("删除此配置", role: .destructive) {
                             service.deleteProfile(existingProfile.id)
                             ToastCenter.shared.show("已删除配置")
-                            dismiss()
+                            onCompleted()
                         }
                     }
                 }
             }
-            .navigationTitle(isEditing ? "编辑自定义地址" : "自定义地址")
+            .navigationTitle(editorTitle)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                if showsCancelButton {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("取消") { onCompleted() }
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") { saveAndClose() }
@@ -1332,25 +1483,27 @@ private struct CodaCustomAPIEditorSheet: View {
                     }
                 }
             }
-        }
-        #if os(macOS)
-        .frame(minWidth: 440, idealWidth: 480, minHeight: 560, idealHeight: 660)
-        #endif
     }
 
     private func loadInitialValuesIfNeeded() {
         guard !loadedInitialValues else { return }
         loadedInitialValues = true
-        guard let existing = existingProfile else { return }
-        name = existing.name
-        baseURL = existing.baseURL
-        apiProtocol = existing.apiProtocol
-        fallbacks = existing.fallbackBaseURLs.map { FallbackEntry(url: $0) }
-        model = existing.model
-        savedModels = existing.effectiveModels
-        hasStoredAPIKey = service.apiKeyExists(for: existing.id)
-        let storedHeaders = service.loadHeaders(for: existing.id)
-        customHeaders = storedHeaders.isEmpty ? [CodaAICustomHeader()] : storedHeaders
+        if let existing = existingProfile {
+            name = existing.name
+            baseURL = existing.baseURL
+            apiProtocol = existing.apiProtocol
+            fallbacks = existing.fallbackBaseURLs.map { FallbackEntry(url: $0) }
+            model = existing.model
+            savedModels = existing.effectiveModels
+            hasStoredAPIKey = service.apiKeyExists(for: existing.id)
+            let storedHeaders = service.loadHeaders(for: existing.id)
+            customHeaders = storedHeaders.isEmpty ? [CodaAICustomHeader()] : storedHeaders
+        } else if let preset {
+            let draft = preset.makeDraftProfile()
+            name = draft.name
+            baseURL = draft.baseURL
+            apiProtocol = draft.apiProtocol
+        }
     }
 
     private func effectiveAPIKeyForFetch() -> String? {
@@ -1376,6 +1529,7 @@ private struct CodaCustomAPIEditorSheet: View {
                 let list = try await CodaAIAssistantService.fetchModels(
                     baseURL: primary,
                     fallbackBaseURLs: backupList,
+                    apiProtocol: apiProtocol,
                     apiKey: key,
                     customHeaders: headers
                 )
@@ -1395,7 +1549,8 @@ private struct CodaCustomAPIEditorSheet: View {
             fallbackBaseURLs: fallbacks.map(\.url),
             apiProtocol: apiProtocol,
             model: model,
-            savedModels: savedModels
+            savedModels: savedModels,
+            presetID: existingProfile?.presetID ?? (preset?.isCustom == false ? preset?.id : nil)
         )
         service.upsertProfile(
             profile,
@@ -1405,7 +1560,7 @@ private struct CodaCustomAPIEditorSheet: View {
             makeActive: true
         )
         ToastCenter.shared.show("已保存 \(profile.displayName)")
-        dismiss()
+        onCompleted()
     }
 }
 

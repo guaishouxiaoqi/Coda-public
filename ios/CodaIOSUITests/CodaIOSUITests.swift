@@ -2242,24 +2242,60 @@ final class CodaIOSUITests: XCTestCase {
 
         let addCustomAPIButton = app.buttons["aiAddCustomAPIButton"].firstMatch
         XCTAssertTrue(addCustomAPIButton.waitForExistence(timeout: 8),
-                      "Add custom API button must appear in AI Settings.")
+                      "Add provider button must appear in AI Settings.")
         addCustomAPIButton.tap()
-        let customAPINav = app.navigationBars["自定义地址"].firstMatch
-        XCTAssertTrue(customAPINav.waitForExistence(timeout: 8),
-                      "Tapping Add custom API must open the custom API editor sheet.")
-        XCTAssertTrue(app.textFields["customAPIBaseURLField"].firstMatch.waitForExistence(timeout: 5))
+        let pickerNav = app.navigationBars["添加提供商"].firstMatch
+        XCTAssertTrue(pickerNav.waitForExistence(timeout: 8),
+                      "Tapping Add provider must open the Add Provider preset picker sheet.")
+        let anthropicPreset = app.buttons["aiProviderPreset.anthropic"].firstMatch
+        XCTAssertTrue(anthropicPreset.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["aiProviderPreset.openai"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["aiProviderPreset.deepseek"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["aiProviderPreset.gemini"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["aiProviderPreset.openrouter"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["aiProviderPreset.siliconflow"].firstMatch.exists)
+        let customPreset = app.buttons["aiProviderPreset.custom"].firstMatch
+        XCTAssertTrue(customPreset.exists)
+        attachScreen("Coda Add Provider preset picker")
+
+        anthropicPreset.tap()
+        let anthropicNav = app.navigationBars["Anthropic"].firstMatch
+        XCTAssertTrue(anthropicNav.waitForExistence(timeout: 8),
+                      "Tapping Anthropic preset must push the prefilled editor.")
+        let baseURLField = app.textFields["customAPIBaseURLField"].firstMatch
+        XCTAssertTrue(baseURLField.waitForExistence(timeout: 5))
+        XCTAssertEqual(baseURLField.value as? String, "https://api.anthropic.com/v1")
         XCTAssertTrue(app.buttons["customAPIAddFallbackButton"].firstMatch.waitForExistence(timeout: 5))
-        attachScreen("Coda Custom API editor sheet")
+        attachScreen("Coda Provider editor prefilled Anthropic")
 
         app.swipeUp()
         XCTAssertTrue(app.buttons["customAPIFetchModelsButton"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["customAPIKeyToggleVisibility"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["customAPIAddHeaderButton"].firstMatch.waitForExistence(timeout: 5))
-        attachScreen("Coda Custom API editor sheet lower")
+        let headerNameField = app.textFields["customAPIHeaderNameField"].firstMatch
+        if headerNameField.waitForExistence(timeout: 3) {
+            XCTAssertEqual(headerNameField.value as? String, "标头名称")
+        }
+        attachScreen("Coda Provider editor prefilled Anthropic lower")
 
-        let cancelCustomBtn = app.buttons["取消"].firstMatch
-        XCTAssertTrue(cancelCustomBtn.waitForExistence(timeout: 5))
-        cancelCustomBtn.tap()
+        let backToPicker = anthropicNav.buttons.element(boundBy: 0)
+        XCTAssertTrue(backToPicker.waitForExistence(timeout: 5))
+        backToPicker.tap()
+        XCTAssertTrue(pickerNav.waitForExistence(timeout: 8))
+
+        customPreset.tap()
+        let customAPINav = app.navigationBars["自定义地址"].firstMatch
+        XCTAssertTrue(customAPINav.waitForExistence(timeout: 8),
+                      "Tapping Custom preset must push the blank custom API editor.")
+        XCTAssertNotEqual(app.textFields["customAPIBaseURLField"].firstMatch.value as? String,
+                          "https://api.anthropic.com/v1")
+        attachScreen("Coda Custom API editor blank")
+
+        customAPINav.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(pickerNav.waitForExistence(timeout: 8))
+        let cancelPickerBtn = app.buttons["aiProviderPickerCancelButton"].firstMatch
+        XCTAssertTrue(cancelPickerBtn.waitForExistence(timeout: 5))
+        cancelPickerBtn.tap()
         XCTAssertTrue(settingsNav.waitForExistence(timeout: 8))
 
         let doneButton = app.buttons["完成"].firstMatch

@@ -5,6 +5,14 @@
 
 ---
 
+## v0.1.36 （2027-01-02 · 「添加提供商」预设选择页、Anthropic 原生 Messages API 与带版本号 IPA 命名）
+
+- **新增 Coda 风格「添加提供商」预设列表页**：在「AI 助手设置」点击「添加提供商」时，先弹出采用 Coda 原生设置分组与液态玻璃导航按钮风格的提供商列表（彩色圆标、名称与简短协议副标题），底部提供诚实的权限与隐私说明（不含任何未支持的语音/Realtime 宣传）。
+- **内置 6 个默认预设 + 自定义地址**：点选任意预设后自动进入编辑表单并预填官方名称、HTTPS 服务地址与推荐协议（不内嵌任何密钥或预设请求头），涵盖 OpenAI（`自动`：Responses / Chat Completions）、Anthropic（原生 Messages API）、DeepSeek（Chat Completions）、Gemini（OpenAI 兼容接口，修正 `/v1beta/openai` 路径拼接不误补 `/v1`）、OpenRouter（Chat Completions，严格不预设任何来源或会话标识头）、硅基流动 SiliconFlow（Chat Completions）以及「自定义地址」（全空初始值，保留备用地址、密钥显隐、`/models` 搜索勾选与多条完全空白的自定义请求头）。
+- **补齐 Anthropic 原生 Messages API 支持**：新增 `.anthropicMessages` 协议，发送标准 `POST /v1/messages` 与 `GET /v1/models` 请求，仅携带官方必需的 `x-api-key`（若已填密钥）与 `anthropic-version: 2023-06-01`（不附带任何预设标识或来源标头），支持解析 `content[]` 中的多段文本块并在 401/403 时止步备用地址。
+- **交付包文件名强制携带版本号**：CI 打包与上传产物同步改为 `Coda-iOS-unsigned-0.1.36.ipa`，避免在 iPhone 上保存多版本安装包时触发同名覆盖提示。
+- **完整保留 `0.1.35` 全部功能与安全边界**：保留 Apple Intelligence 端侧模型检测与降级、推荐页 AI 入口开关、Cue 风格液态玻璃 AI 对话页、纯离线秒答、钥匙串按配置隔离存储、自动隐藏 0 首空歌单、四格一体式底栏、更新源 `guaishouxiaoqi/Coda-public` 及仅前台灵动岛进度环。
+
 ## v0.1.35 （2027-01-01 · 新增可选 Apple Intelligence 端侧模型后端与实时可用性检测）
 
 - **新增可选 Apple Intelligence（`FoundationModels`）端侧模型后端**：在「Coda AI 助手」顶部新增分段切换器，支持在「离线秒答」「Apple 端侧」「自填 Key」之间自由切换；严格使用 `#if canImport(FoundationModels)` 与 `@available(iOS 26.0, macOS 26.0, *)` 保护，最低部署目标保持 iOS 16.0 不变且不新增任何特殊签名权限。

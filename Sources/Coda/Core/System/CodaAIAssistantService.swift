@@ -27,7 +27,7 @@ enum CodaAIConfig {
         var clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         while clean.hasSuffix("/") { clean.removeLast() }
         guard !clean.isEmpty else { return "" }
-        let suffixes = ["/chat/completions", "/responses", "/models"]
+        let suffixes = ["/chat/completions", "/responses", "/messages", "/models"]
         let lower = clean.lowercased()
         for suffix in suffixes where lower.hasSuffix(suffix) {
             clean = String(clean.dropLast(suffix.count))
@@ -42,8 +42,8 @@ enum CodaAIConfig {
         endpointURL(for: raw, path: "/chat/completions")
     }
 
-    /// Appends an OpenAI-style path (`/responses`, `/chat/completions`, `/models`) to a base URL.
-    /// Respects bases that already end with `/v1` or another `/v<number>` segment.
+    /// Appends an API path (`/responses`, `/chat/completions`, `/messages`, `/models`) to a base URL.
+    /// Respects bases that already end with `/v1`, `/v1beta`, `/v<n>/openai`, or `/openai`.
     nonisolated static func endpointURL(for rawBaseURL: String, path: String) -> String {
         var trimmed = rawBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         while trimmed.hasSuffix("/") { trimmed.removeLast() }
@@ -54,7 +54,8 @@ enum CodaAIConfig {
         }
         let base = normalizeBaseURL(rawBaseURL)
         guard !base.isEmpty else { return "" }
-        if base.range(of: #"/v\d+$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+        if base.range(of: #"/v\d+[a-z0-9]*(?:/openai)?$"#, options: [.regularExpression, .caseInsensitive]) != nil
+            || base.range(of: #"/openai$"#, options: [.regularExpression, .caseInsensitive]) != nil {
             return base + normalizedPath
         }
         return base + "/v1" + normalizedPath
@@ -123,6 +124,9 @@ enum CodaAIAPIProtocol: String, CaseIterable, Codable, Sendable, Identifiable {
     case auto
     case responses
     case chatCompletions
+    case anthropicMessages
+
+    nonisolated static let anthropicVersion = "2023-06-01"
 
     var id: String { rawValue }
 
@@ -131,6 +135,7 @@ enum CodaAIAPIProtocol: String, CaseIterable, Codable, Sendable, Identifiable {
         case .auto: "自动"
         case .responses: "Responses API"
         case .chatCompletions: "Chat Completions"
+        case .anthropicMessages: "Anthropic Messages"
         }
     }
 
@@ -138,6 +143,7 @@ enum CodaAIAPIProtocol: String, CaseIterable, Codable, Sendable, Identifiable {
         switch self {
         case .auto, .responses: "/responses"
         case .chatCompletions: "/chat/completions"
+        case .anthropicMessages: "/messages"
         }
     }
 
@@ -148,7 +154,148 @@ enum CodaAIAPIProtocol: String, CaseIterable, Codable, Sendable, Identifiable {
         case .auto: [.responses, .chatCompletions]
         case .responses: [.responses]
         case .chatCompletions: [.chatCompletions]
+        case .anthropicMessages: [.anthropicMessages]
         }
+    }
+}
+
+struct CodaAIProviderPreset: Identifiable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let subtitle: String
+    let baseURL: String
+    let apiProtocol: CodaAIAPIProtocol
+    let iconSymbol: String
+    let iconText: String?
+    let badgeColorRGB: (red: Double, green: Double, blue: Double)
+    let suggestedModelPlaceholder: String
+    let isCustom: Bool
+
+    static func == (lhs: CodaAIProviderPreset, rhs: CodaAIProviderPreset) -> Bool {
+        lhs.id == rhs.id
+    }
+
+    var badgeColor: Color {
+        Color(red: badgeColorRGB.red, green: badgeColorRGB.green, blue: badgeColorRGB.blue)
+    }
+
+    func makeDraftProfile() -> CodaCustomAPIProfile {
+        CodaCustomAPIProfile(
+            name: isCustom ? "" : name,
+            baseURL: baseURL,
+            fallbackBaseURLs: [],
+            apiProtocol: apiProtocol,
+            model: "",
+            savedModels: [],
+            presetID: isCustom ? nil : id
+        )
+    }
+
+    nonisolated static let openai = CodaAIProviderPreset(
+        id: "openai",
+        name: "OpenAI",
+        subtitle: "自动：Responses / Chat",
+        baseURL: "https://api.openai.com/v1",
+        apiProtocol: .auto,
+        iconSymbol: "sparkles",
+        iconText: nil,
+        badgeColorRGB: (0.11, 0.12, 0.14),
+        suggestedModelPlaceholder: "例如 gpt-4o-mini",
+        isCustom: false
+    )
+
+    nonisolated static let anthropic = CodaAIProviderPreset(
+        id: "anthropic",
+        name: "Anthropic",
+        subtitle: "原生 Messages API",
+        baseURL: "https://api.anthropic.com/v1",
+        apiProtocol: .anthropicMessages,
+        iconSymbol: "a.square.fill",
+        iconText: "A\\",
+        badgeColorRGB: (0.79, 0.44, 0.29),
+        suggestedModelPlaceholder: "例如 claude-sonnet-4-20250514",
+        isCustom: false
+    )
+
+    nonisolated static let deepseek = CodaAIProviderPreset(
+        id: "deepseek",
+        name: "DeepSeek",
+        subtitle: "Chat Completions",
+        baseURL: "https://api.deepseek.com/v1",
+        apiProtocol: .chatCompletions,
+        iconSymbol: "water.waves",
+        iconText: nil,
+        badgeColorRGB: (0.31, 0.42, 1.00),
+        suggestedModelPlaceholder: "例如 deepseek-chat",
+        isCustom: false
+    )
+
+    nonisolated static let gemini = CodaAIProviderPreset(
+        id: "gemini",
+        name: "Gemini",
+        subtitle: "OpenAI 兼容 · Chat",
+        baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
+        apiProtocol: .chatCompletions,
+        iconSymbol: "sparkle",
+        iconText: nil,
+        badgeColorRGB: (0.29, 0.50, 0.96),
+        suggestedModelPlaceholder: "例如 gemini-2.5-flash",
+        isCustom: false
+    )
+
+    nonisolated static let openrouter = CodaAIProviderPreset(
+        id: "openrouter",
+        name: "OpenRouter",
+        subtitle: "多模型聚合 · 零预设标头",
+        baseURL: "https://openrouter.ai/api/v1",
+        apiProtocol: .chatCompletions,
+        iconSymbol: "arrow.triangle.branch",
+        iconText: nil,
+        badgeColorRGB: (0.45, 0.40, 0.94),
+        suggestedModelPlaceholder: "例如 openai/gpt-4o-mini",
+        isCustom: false
+    )
+
+    nonisolated static let siliconflow = CodaAIProviderPreset(
+        id: "siliconflow",
+        name: "硅基流动 SiliconFlow",
+        subtitle: "Chat Completions",
+        baseURL: "https://api.siliconflow.cn/v1",
+        apiProtocol: .chatCompletions,
+        iconSymbol: "cpu",
+        iconText: nil,
+        badgeColorRGB: (0.06, 0.64, 0.59),
+        suggestedModelPlaceholder: "例如 Qwen/Qwen2.5-72B-Instruct",
+        isCustom: false
+    )
+
+    nonisolated static let custom = CodaAIProviderPreset(
+        id: "custom",
+        name: "自定义地址",
+        subtitle: "兼容网关 · 主备地址 · 请求头",
+        baseURL: "",
+        apiProtocol: .auto,
+        iconSymbol: "server.rack",
+        iconText: nil,
+        badgeColorRGB: (0.50, 0.52, 0.57),
+        suggestedModelPlaceholder: "模型 ID（必填，可手动输入）",
+        isCustom: true
+    )
+
+    nonisolated static let defaultPresets: [CodaAIProviderPreset] = [
+        .openai,
+        .anthropic,
+        .deepseek,
+        .gemini,
+        .openrouter,
+        .siliconflow,
+    ]
+
+    nonisolated static let allPresets: [CodaAIProviderPreset] = defaultPresets + [.custom]
+
+    nonisolated static func preset(for id: String?) -> CodaAIProviderPreset? {
+        guard let id, !id.isEmpty else { return nil }
+        return allPresets.first(where: { $0.id == id })
     }
 }
 
@@ -182,6 +329,7 @@ struct CodaCustomAPIProfile: Identifiable, Codable, Equatable, Sendable {
     var apiProtocol: CodaAIAPIProtocol
     var model: String
     var savedModels: [String]
+    var presetID: String?
 
     init(
         id: UUID = UUID(),
@@ -190,7 +338,8 @@ struct CodaCustomAPIProfile: Identifiable, Codable, Equatable, Sendable {
         fallbackBaseURLs: [String] = [],
         apiProtocol: CodaAIAPIProtocol = .auto,
         model: String = "",
-        savedModels: [String] = []
+        savedModels: [String] = [],
+        presetID: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -199,6 +348,7 @@ struct CodaCustomAPIProfile: Identifiable, Codable, Equatable, Sendable {
         self.apiProtocol = apiProtocol
         self.model = model
         self.savedModels = savedModels
+        self.presetID = presetID
     }
 
     var displayName: String {
@@ -468,7 +618,7 @@ enum CodaAIKeychainStore {
     #endif
 }
 
-// MARK: - Navigable Action Targets (Aligned with v1.7.4 + 0.1.33/0.1.35 Routes)
+// MARK: - Navigable Action Targets (Aligned with v1.7.4 + 0.1.33/0.1.36 Routes)
 
 enum CodaAIActionID: String, CaseIterable, Codable, Sendable, Identifiable {
     case openHomeAndLibraryDisplay
@@ -799,8 +949,8 @@ final class CodaAIAssistantService: ObservableObject {
         CodaAIKnowledgeItem(
             id: "ai-byok",
             title: "Coda AI 助手（离线秒答 / Apple 端侧 / 自定义 API）",
-            answer: "本版本支持三种可选问答后端：① 纯离线知识库秒答；② Apple Intelligence 端侧模型（仅检测和调用系统 FoundationModels 的 SystemLanguageModel.default，不调用系统内置 ChatGPT 扩展；国行等地区限制可能返回暂不可用，届时自动降级到自定义 API 或离线秒答）；③ 自定义 API 地址（支持多套配置、主备地址、自动/Responses/Chat 协议、/models 模型拉取搜索勾选、可选密钥与多条自定义请求头，全部敏感值仅存本机系统钥匙串且不附加任何预设客户端标识）。可在「设置 → 存储与系统 → 在推荐页显示 AI 入口」（默认关闭）开启推荐页入口。",
-            keywords: ["ai", "ai 入口", "ai入口", "ai 开关", "ai开关", "推荐页 ai", "推荐页ai", "apple intelligence", "foundationmodels", "端侧", "端侧模型", "ai可用性", "byok", "api key", "apikey", "钥匙串", "key", "接口", "模型", "离线", "隐私", "免费次数", "自定义地址", "备用地址", "请求头"],
+            answer: "本版本支持三种可选问答后端：① 纯离线知识库秒答；② Apple Intelligence 端侧模型（仅检测和调用系统 FoundationModels 的 SystemLanguageModel.default，不调用系统内置 ChatGPT 扩展；国行等地区限制可能返回暂不可用，届时自动降级到自定义 API 或离线秒答）；③ API 提供商（点「添加提供商」可从 OpenAI、Anthropic 原生 Messages、DeepSeek、Gemini、OpenRouter、硅基流动预设或自定义地址中选择，支持多套配置、主备地址、自动/Responses/Chat/Anthropic 协议、/models 拉取搜索勾选、可选密钥与多条自定义请求头，全部敏感值仅存本机系统钥匙串且不附加任何预设来源或会话标头）。可在「设置 → 存储与系统 → 在推荐页显示 AI 入口」（默认关闭）开启推荐页入口。",
+            keywords: ["ai", "ai 入口", "ai入口", "ai 开关", "ai开关", "推荐页 ai", "推荐页ai", "apple intelligence", "foundationmodels", "端侧", "端侧模型", "ai可用性", "byok", "api key", "apikey", "钥匙串", "key", "接口", "模型", "离线", "隐私", "免费次数", "自定义地址", "添加提供商", "预设", "openai", "anthropic", "deepseek", "gemini", "openrouter", "硅基流动", "备用地址", "请求头"],
             actions: []
         ),
         CodaAIKnowledgeItem(
@@ -815,7 +965,7 @@ final class CodaAIAssistantService: ObservableObject {
     nonisolated static let systemPrompt: String = """
     你是「Coda AI 助手」，本音乐客户端内置的产品知识库客服。
     严格规则：
-    1. 只回答与本 App（基于 v1.7.4 + 0.1.35 自有维护分支）功能、设置路径、开关、排查和换机备份相关的问题。
+    1. 只回答与本 App（基于 v1.7.4 + 0.1.36 自有维护分支）功能、设置路径、开关、排查和换机备份相关的问题。
     2. 遇到无关闲聊、写代码、数学题或新闻，礼貌拒绝并引导回 App 使用问题。
     3. 回复清晰简洁、直接给真实操作路径，不超过 180 个汉字；绝不要提及已移除的「Apple Music 滚动收缩底栏」或旧版免费额度。
     4. 若对应可直达页面，请在末尾附带 1～2 个标签：[ACTION:openHomeAndLibraryDisplay] [ACTION:openBottomBarNavigation] [ACTION:openLockScreenAndIsland] [ACTION:openAboutUpdates] [ACTION:openCustomBackground] [ACTION:openSongRecognition] [ACTION:openLocalSync] [ACTION:openListenTogether] [ACTION:openAudioStudio] [ACTION:openLyricsStage] [ACTION:openWidget] [ACTION:openRuntimeMode] [ACTION:openPlugins] [ACTION:openCustomSources] [ACTION:openStorage] [ACTION:openListeningReport] [ACTION:openGitHubIssue] [ACTION:openRepository]。
@@ -959,7 +1109,8 @@ final class CodaAIAssistantService: ObservableObject {
             fallbackBaseURLs: normalizedFallbacks,
             apiProtocol: profile.apiProtocol,
             model: cleanModel,
-            savedModels: Array(NSOrderedSet(array: cleanSaved)) as? [String] ?? cleanSaved
+            savedModels: Array(NSOrderedSet(array: cleanSaved)) as? [String] ?? cleanSaved,
+            presetID: profile.presetID
         )
 
         if let idx = customProfiles.firstIndex(where: { $0.id == cleanProfile.id }) {
@@ -1252,9 +1403,12 @@ final class CodaAIAssistantService: ObservableObject {
 
     // MARK: - Neutral Request Builders (Zero Preset Client Headers)
 
-    /// Builds a `GET /models` request with ONLY user-supplied optional Authorization and dual-non-empty custom headers.
+    /// Builds a `GET /models` request.
+    /// Anthropic Messages uses official `x-api-key` + `anthropic-version`; other protocols use optional `Authorization: Bearer`.
+    /// Zero preset tracking or client-identifying headers are attached.
     nonisolated static func buildModelsRequest(
         baseURL: String,
+        apiProtocol: CodaAIAPIProtocol = .auto,
         apiKey: String?,
         customHeaders: [CodaAICustomHeader]
     ) -> URLRequest? {
@@ -1264,12 +1418,12 @@ final class CodaAIAssistantService: ObservableObject {
         var req = URLRequest(url: url, timeoutInterval: CodaAIConfig.modelsTimeout)
         req.httpMethod = "GET"
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        applyUserAuthAndHeaders(to: &req, apiKey: apiKey, customHeaders: customHeaders)
+        applyUserAuthAndHeaders(to: &req, apiProtocol: apiProtocol, apiKey: apiKey, customHeaders: customHeaders)
         return req
     }
 
-    /// Builds a chat request for either Responses API or Chat Completions.
-    /// Zero preset User-Agent or client-identifying headers are attached.
+    /// Builds a chat request for Responses API, Chat Completions, or native Anthropic Messages API.
+    /// Zero preset client-identifying headers are attached.
     nonisolated static func buildChatRequest(
         baseURL: String,
         apiProtocol: CodaAIAPIProtocol,
@@ -1281,14 +1435,14 @@ final class CodaAIAssistantService: ObservableObject {
         platformName: String
     ) -> URLRequest? {
         guard CodaAIConfig.isValidRemoteEndpoint(baseURL) else { return nil }
-        let effectiveProto: CodaAIAPIProtocol = (apiProtocol == .chatCompletions) ? .chatCompletions : .responses
+        let effectiveProto: CodaAIAPIProtocol = (apiProtocol == .auto) ? .responses : apiProtocol
         let urlString = CodaAIConfig.endpointURL(for: baseURL, path: effectiveProto.endpointPath)
         guard let url = URL(string: urlString) else { return nil }
 
         var req = URLRequest(url: url, timeoutInterval: CodaAIConfig.requestTimeout)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        applyUserAuthAndHeaders(to: &req, apiKey: apiKey, customHeaders: customHeaders)
+        applyUserAuthAndHeaders(to: &req, apiProtocol: effectiveProto, apiKey: apiKey, customHeaders: customHeaders)
 
         let userPrompt = "客户端平台：\(platformName)\n内置知识参考：\n\(context)\n\n用户问题：\(question)"
         let payload: [String: Any]
@@ -1298,6 +1452,15 @@ final class CodaAIAssistantService: ObservableObject {
                 "instructions": Self.systemPrompt,
                 "input": userPrompt,
                 "max_output_tokens": CodaAIConfig.maxOutputTokens,
+            ]
+        } else if effectiveProto == .anthropicMessages {
+            payload = [
+                "model": model,
+                "max_tokens": CodaAIConfig.maxOutputTokens,
+                "system": Self.systemPrompt,
+                "messages": [
+                    ["role": "user", "content": userPrompt],
+                ],
             ]
         } else {
             payload = [
@@ -1316,11 +1479,17 @@ final class CodaAIAssistantService: ObservableObject {
 
     nonisolated private static func applyUserAuthAndHeaders(
         to request: inout URLRequest,
+        apiProtocol: CodaAIAPIProtocol,
         apiKey: String?,
         customHeaders: [CodaAICustomHeader]
     ) {
         let cleanKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !cleanKey.isEmpty {
+        if apiProtocol == .anthropicMessages {
+            if !cleanKey.isEmpty {
+                request.setValue(cleanKey, forHTTPHeaderField: "x-api-key")
+            }
+            request.setValue(CodaAIAPIProtocol.anthropicVersion, forHTTPHeaderField: "anthropic-version")
+        } else if !cleanKey.isEmpty {
             request.setValue("Bearer \(cleanKey)", forHTTPHeaderField: "Authorization")
         }
         for header in CodaAIConfig.sanitizedCustomHeaders(customHeaders) {
@@ -1367,6 +1536,21 @@ final class CodaAIAssistantService: ObservableObject {
 
     nonisolated static func parseResponseText(from data: Data, apiProtocol: CodaAIAPIProtocol) -> String? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        if apiProtocol == .anthropicMessages {
+            if let blocks = json["content"] as? [[String: Any]] {
+                let parts = blocks.compactMap { block -> String? in
+                    if let type = block["type"] as? String, type != "text" {
+                        return nil
+                    }
+                    guard let text = block["text"] as? String else { return nil }
+                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return trimmed.isEmpty ? nil : trimmed
+                }
+                let joined = parts.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                return joined.isEmpty ? nil : joined
+            }
+            return nil
+        }
         if apiProtocol != .chatCompletions {
             if let direct = json["output_text"] as? String, !direct.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 return direct.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1408,6 +1592,7 @@ final class CodaAIAssistantService: ObservableObject {
     static func fetchModels(
         baseURL: String,
         fallbackBaseURLs: [String] = [],
+        apiProtocol: CodaAIAPIProtocol = .auto,
         apiKey: String?,
         customHeaders: [CodaAICustomHeader]
     ) async throws -> [String] {
@@ -1416,7 +1601,7 @@ final class CodaAIAssistantService: ObservableObject {
 
         var lastError: CodaAIModelsError = .invalidBaseURL
         for base in bases {
-            guard let req = buildModelsRequest(baseURL: base, apiKey: apiKey, customHeaders: customHeaders) else {
+            guard let req = buildModelsRequest(baseURL: base, apiProtocol: apiProtocol, apiKey: apiKey, customHeaders: customHeaders) else {
                 continue
             }
             do {

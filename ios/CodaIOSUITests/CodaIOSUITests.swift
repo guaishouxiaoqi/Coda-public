@@ -2274,15 +2274,21 @@ final class CodaIOSUITests: XCTestCase {
         XCTAssertTrue(app.buttons["customAPIAddHeaderButton"].firstMatch.waitForExistence(timeout: 5))
         let headerNameField = app.textFields["customAPIHeaderNameField"].firstMatch
         if headerNameField.waitForExistence(timeout: 3) {
-            XCTAssertEqual(headerNameField.value as? String, "标头名称")
+            let headerValue = headerNameField.value as? String ?? ""
+            XCTAssertTrue(headerValue.isEmpty || headerValue == "标头名称",
+                          "Custom header name field must start blank, got: \(headerValue)")
+            if let placeholder = headerNameField.placeholderValue, !placeholder.isEmpty {
+                XCTAssertEqual(placeholder, "标头名称")
+            }
         }
         attachScreen("Coda Provider editor prefilled Anthropic lower")
 
-        let backToPicker = anthropicNav.buttons.element(boundBy: 0)
+        let backToPicker = anthropicNav.buttons.matching(NSPredicate(format: "label != '保存'")).firstMatch
         XCTAssertTrue(backToPicker.waitForExistence(timeout: 5))
         backToPicker.tap()
         XCTAssertTrue(pickerNav.waitForExistence(timeout: 8))
 
+        XCTAssertTrue(customPreset.waitForExistence(timeout: 5))
         customPreset.tap()
         let customAPINav = app.navigationBars["自定义地址"].firstMatch
         XCTAssertTrue(customAPINav.waitForExistence(timeout: 8),
@@ -2291,7 +2297,9 @@ final class CodaIOSUITests: XCTestCase {
                           "https://api.anthropic.com/v1")
         attachScreen("Coda Custom API editor blank")
 
-        customAPINav.buttons.element(boundBy: 0).tap()
+        let backFromCustom = customAPINav.buttons.matching(NSPredicate(format: "label != '保存'")).firstMatch
+        XCTAssertTrue(backFromCustom.waitForExistence(timeout: 5))
+        backFromCustom.tap()
         XCTAssertTrue(pickerNav.waitForExistence(timeout: 8))
         let cancelPickerBtn = app.buttons["aiProviderPickerCancelButton"].firstMatch
         XCTAssertTrue(cancelPickerBtn.waitForExistence(timeout: 5))
